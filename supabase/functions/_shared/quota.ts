@@ -15,7 +15,8 @@ export function monthKey(ms: number): string {
   return new Date(ms).toISOString().slice(0, 7);
 }
 
-const freeLeft = (u: Usage, month: string) => (u.month === month ? Math.max(0, FREE_PHOTOS_PER_MONTH - u.freeUsed) : FREE_PHOTOS_PER_MONTH);
+/** Free photos still unused this month. */
+export const freeLeft = (u: Usage, month: string): number => (u.month === month ? Math.max(0, FREE_PHOTOS_PER_MONTH - u.freeUsed) : FREE_PHOTOS_PER_MONTH);
 
 export function remaining(u: Usage, month: string): number {
   return freeLeft(u, month) + u.packPhotosLeft;
