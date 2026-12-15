@@ -34,7 +34,8 @@
           "photosPermission": "Photo Sorter reads your photos on this phone to find trips and junk. Photos are not uploaded.",
           "isAccessMediaLocationEnabled": true
         }
-      ]
+      ],
+      "react-native-google-mobile-ads"
     ]
   }
 }
