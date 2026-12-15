@@ -8,7 +8,7 @@ const fakeClient = (remainingStart = 1000): AiClient & { calls: string[][] } => 
   return {
     isDemo: true,
     calls,
-    describe: vi.fn(async (images) => {
+    describe: vi.fn(async (images: { id: string }[]) => {
       calls.push(images.map((i) => i.id));
       if (remaining === 0) throw new AiLimitError(0);
       const granted = images.slice(0, remaining);
