@@ -8,4 +8,9 @@
 - **Sharpness**: Laplacian variance of a small grayscale copy. Low means blurry.
 - **Wrong-cut rate**: share of good photos wrongly suggested for removal. The hard test gate.
 - **Catch rate**: share of real junk the app found.
-- **Label**: optional AI description and tags for one small preview photo (Gemini now, swappable).
+- **Description**: one-line AI summary plus tags for one 512px preview (Gemini now, swappable). Saved on the phone; paid for once.
+- **Request**: what the user types to sort a trip, e.g. "food, views, selfies".
+- **Allowance**: AI photos a user may still describe: 100 free a month plus trip pack photos.
+- **Trip pack**: $2.99 purchase, 2,000 photos, no ads.
+- **Not sure**: group for photos the sort could not place or that have no description.
+- **Demo mode**: no server set up; fake labels, nothing uploaded.

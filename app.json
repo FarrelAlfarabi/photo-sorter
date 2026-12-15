@@ -31,11 +31,20 @@
       [
         "expo-media-library",
         {
-          "photosPermission": "Photo Sorter reads your photos on this phone to find trips and junk. Photos are not uploaded.",
-          "isAccessMediaLocationEnabled": true
+          "photosPermission": "Photo Sorter reads your photos to find trips, duplicates and blurry shots. Photos only leave the phone if you turn on AI sorting.",
+          "isAccessMediaLocationEnabled": true,
+          "granularPermissions": [
+            "photo"
+          ]
         }
       ],
-      "react-native-google-mobile-ads"
+      [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": "ca-app-pub-3940256099942544~3347511713",
+          "iosAppId": "ca-app-pub-3940256099942544~1458002511"
+        }
+      ]
     ]
   }
 }

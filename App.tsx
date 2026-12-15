@@ -1,110 +1,132 @@
 import { StatusBar } from "expo-status-bar";
-import { useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useMemo, useState } from "react";
+import { Alert, BackHandler, View } from "react-native";
+import type { UsageInfo } from "./src/ai/client";
+import { tripTitle } from "./src/core/albums";
 import { buildCleanupPlan, type CleanupPlan } from "./src/core/cleanup";
-import { groupByDay, groupIntoTrips, type Trip } from "./src/core/trips";
+import type { Consent } from "./src/core/consent";
+import { groupIntoTrips, type Trip } from "./src/core/trips";
 import type { PhotoMeta } from "./src/core/types";
-import { createTripAlbum, deletePhotos, ensurePermission, scanLibrary } from "./src/device/scan";
+import { makeAiClient } from "./src/device/backend";
+import { deletePhotos, ensurePermission, scanLibrary } from "./src/device/scan";
+import { loadConsent } from "./src/device/storage";
+import { HomeScreen } from "./src/ui/HomeScreen";
+import { ReviewScreen } from "./src/ui/ReviewScreen";
+import { SettingsScreen } from "./src/ui/SettingsScreen";
+import { TripScreen } from "./src/ui/TripScreen";
+import { s } from "./src/ui/theme";
 
-const SCAN_LIMIT = 300;
+const SCAN_LIMIT = 500;
 
-interface Result {
+interface Scan {
   photos: PhotoMeta[];
+  uris: Record<string, string>;
   trips: Trip[];
   plan: CleanupPlan;
 }
 
-const fmt = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+type Route = { name: "home" } | { name: "trip"; index: number } | { name: "review" } | { name: "settings" };
 
 export default function App() {
+  const client = useMemo(makeAiClient, []);
+  const tz = -new Date().getTimezoneOffset();
+  const [route, setRoute] = useState<Route>({ name: "home" });
   const [progress, setProgress] = useState<string | null>(null);
-  const [result, setResult] = useState<Result | null>(null);
+  const [scan, setScan] = useState<Scan | null>(null);
+  const [consent, setConsent] = useState<Consent | null>(null);
+  const [usage, setUsage] = useState<UsageInfo | null>(null);
 
-  async function scan() {
+  const refreshUsage = () => client.usage().then(setUsage).catch(() => undefined);
+
+  useEffect(() => {
+    loadConsent().then(setConsent);
+    refreshUsage();
+  }, []);
+
+  // Android back button returns to the home screen instead of closing the app.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (route.name === "home") return false;
+      setRoute({ name: "home" });
+      return true;
+    });
+    return () => sub.remove();
+  }, [route]);
+
+  async function runScan() {
     if (!(await ensurePermission())) {
-      Alert.alert("Permission needed", "Allow photo access so the app can look at your photos. Nothing leaves your phone.");
+      Alert.alert("Permission needed", "Allow photo access so the app can look at your photos on this phone.");
       return;
     }
     setProgress("Starting...");
-    const { photos, analysis } = await scanLibrary(SCAN_LIMIT, (d, t) => setProgress(`Looking at photo ${d} of ${t}`));
-    setResult({ photos, trips: groupIntoTrips(photos), plan: buildCleanupPlan(photos, analysis) });
-    setProgress(null);
-  }
-
-  async function makeAlbums() {
-    if (!result) return;
-    const byId = new Map(result.photos.map((p) => [p.id, p]));
-    for (const trip of result.trips) {
-      if (trip.photoIds.length < 5) continue; // skip tiny "trips"
-      const name = `Trip ${fmt(trip.start)}`;
-      await createTripAlbum(name, trip.photoIds.filter((id) => byId.has(id)));
+    try {
+      const { photos, analysis, uris } = await scanLibrary(SCAN_LIMIT, (d, t) => setProgress(`Looking at photo ${d} of ${t}`));
+      setScan({ photos, uris, trips: groupIntoTrips(photos), plan: buildCleanupPlan(photos, analysis) });
+    } finally {
+      setProgress(null);
     }
-    Alert.alert("Done", "Trip albums created. Your original photos were copied, not moved.");
   }
 
   async function removeJunk() {
-    if (!result) return;
-    const ok = await deletePhotos(result.plan.cuts.map((c) => c.id));
-    if (ok) setResult(null);
+    if (!scan) return;
+    const ok = await deletePhotos(scan.plan.cuts.map((c) => c.id));
+    if (ok) {
+      setScan(null);
+      setRoute({ name: "home" });
+      Alert.alert("Removed", "Scan again to see your cleaned-up trips.");
+    }
   }
 
-  const counts = result?.plan.cuts.reduce<Record<string, number>>((acc, c) => ({ ...acc, [c.reason]: (acc[c.reason] ?? 0) + 1 }), {});
+  const adsOff = usage?.adsOff ?? false;
+
+  let screen: React.ReactNode;
+  if (route.name === "trip" && scan) {
+    const trip = scan.trips[route.index];
+    const ids = new Set(trip.photoIds);
+    screen = (
+      <TripScreen
+        key={trip.start}
+        title={tripTitle(trip, tz)}
+        photos={scan.photos.filter((p) => ids.has(p.id))}
+        cleanup={scan.plan}
+        uris={scan.uris}
+        client={client}
+        consent={consent}
+        adsOff={adsOff}
+        tz={tz}
+        onConsent={setConsent}
+        onUsageChanged={refreshUsage}
+        onBack={() => setRoute({ name: "home" })}
+      />
+    );
+  } else if (route.name === "review" && scan) {
+    screen = <ReviewScreen plan={scan.plan} uris={scan.uris} onBack={() => setRoute({ name: "home" })} onRemove={removeJunk} />;
+  } else if (route.name === "settings") {
+    screen = (
+      <SettingsScreen consent={consent} usage={usage} isDemo={client.isDemo} onConsent={setConsent} onBack={() => setRoute({ name: "home" })} />
+    );
+  } else {
+    screen = (
+      <HomeScreen
+        scanLimit={SCAN_LIMIT}
+        progress={progress}
+        trips={scan?.trips ?? null}
+        plan={scan?.plan ?? null}
+        isDemo={client.isDemo}
+        adsOff={adsOff}
+        tz={tz}
+        onScan={runScan}
+        onOpenTrip={(index) => setRoute({ name: "trip", index })}
+        onReviewJunk={() => setRoute({ name: "review" })}
+        onSettings={() => setRoute({ name: "settings" })}
+      />
+    );
+  }
 
   return (
-    <View style={styles.root}>
+    <View style={s.root}>
       <StatusBar style="dark" />
-      <ScrollView contentContainerStyle={styles.scroll}>
-        <Text style={styles.title}>Photo Sorter (demo)</Text>
-        <Text style={styles.body}>
-          Looks at your latest {SCAN_LIMIT} photos on this phone. Finds trips, duplicates, blurry shots and screenshots. Nothing is uploaded.
-        </Text>
-        <Pressable style={styles.button} onPress={scan} disabled={progress !== null}>
-          <Text style={styles.buttonText}>{progress ?? "Scan my photos"}</Text>
-        </Pressable>
-
-        {result && (
-          <View style={styles.card}>
-            <Text style={styles.h2}>Preview (nothing changed yet)</Text>
-            <Text style={styles.body}>{result.photos.length} photos scanned</Text>
-
-            <Text style={styles.h3}>Trips ({result.trips.length})</Text>
-            {result.trips.map((t) => {
-              const days = groupByDay(result.photos.filter((p) => t.photoIds.includes(p.id)), -new Date().getTimezoneOffset());
-              return (
-                <Text key={t.start} style={styles.body}>
-                  {fmt(t.start)} to {fmt(t.end)}: {t.photoIds.length} photos over {days.length} day(s)
-                </Text>
-              );
-            })}
-
-            <Text style={styles.h3}>Suggested clean up ({result.plan.cuts.length})</Text>
-            <Text style={styles.body}>
-              {`Blurry: ${counts?.blurry ?? 0}   Screenshots: ${counts?.screenshot ?? 0}   Duplicates: ${counts?.duplicate ?? 0}`}
-            </Text>
-            <Text style={styles.body}>Best shot of each burst is kept. Android asks you to confirm before anything is removed.</Text>
-
-            <Pressable style={styles.button} onPress={makeAlbums}>
-              <Text style={styles.buttonText}>Create trip albums</Text>
-            </Pressable>
-            <Pressable style={[styles.button, styles.danger]} onPress={removeJunk} disabled={result.plan.cuts.length === 0}>
-              <Text style={styles.buttonText}>Remove suggested junk</Text>
-            </Pressable>
-          </View>
-        )}
-      </ScrollView>
+      {screen}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#f3f6f7" },
-  scroll: { padding: 16, paddingTop: 64, gap: 12 },
-  title: { fontSize: 28, fontWeight: "700", color: "#172125" },
-  h2: { fontSize: 20, fontWeight: "700", color: "#172125" },
-  h3: { fontSize: 16, fontWeight: "700", color: "#172125", marginTop: 8 },
-  body: { fontSize: 15, color: "#33424a" },
-  card: { backgroundColor: "#fff", borderRadius: 8, padding: 16, gap: 6 },
-  button: { backgroundColor: "#0a6a5c", padding: 14, borderRadius: 8, alignItems: "center", marginTop: 8 },
-  danger: { backgroundColor: "#a3302a" },
-  buttonText: { color: "#fff", fontWeight: "600", fontSize: 16 },
-});
