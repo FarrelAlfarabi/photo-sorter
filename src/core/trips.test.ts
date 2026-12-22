@@ -76,6 +76,23 @@ describe("findTrips", () => {
     expect(findTrips([...rest, ...visits])).toEqual([]);
   });
 
+  it("finds no trip when the chosen days are only the trip itself", () => {
+    expect(findTrips(weekend)).toEqual([]);
+  });
+
+  it("does not take a long stay for home and call the days at home a trip", () => {
+    const stay = Array.from({ length: 16 }, (_, d) => camera(`stay${d}`, 3 + d, 12, BANDUNG));
+    const before = [0, 1, 2].flatMap((d) => [camera(`a${d}`, d, 9, JAKARTA), camera(`b${d}`, d, 18, JAKARTA)]);
+    const after = [20, 21, 22].flatMap((d) => [camera(`c${d}`, d, 9, JAKARTA), camera(`d${d}`, d, 18, JAKARTA)]);
+    expect(findTrips([...before, ...stay])).toEqual([]);
+    expect(findTrips([...before, ...stay, ...after])).toEqual([]);
+  });
+
+  it("knows home from two months in one area, even when the last photos are from a trip", () => {
+    const now = [0, 1, 2, 3, 4, 5].map((i) => camera(`now${i}`, 70 + (i > 2 ? 1 : 0), 9 + (i % 3) * 3, BANDUNG));
+    expect(ids(findTrips([...dailyLife(70, JAKARTA), ...now]))).toEqual([now.map((p) => p.id)]);
+  });
+
   it("does not guess when photos have no place, or too few days show where home is", () => {
     expect(findTrips(dailyLife(24))).toEqual([]);
     expect(findTrips(weekend)).toEqual([]);
