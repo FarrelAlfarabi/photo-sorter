@@ -16,6 +16,16 @@ android {
 }
 
 dependencies {
+  implementation 'androidx.core:core-ktx:1.17.0'
   implementation 'androidx.activity:activity-ktx:1.11.0'
   implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.32.0'
+}
+
+// The two big model files are not in git.
+def models = ['image.onnx', 'text.onnx', 'people.onnx'].collect { file("src/main/assets/phone-ai/$it") }
+tasks.named('preBuild') {
+  doFirst {
+    def missing = models.findAll { !it.exists() }*.name
+    if (missing) throw new GradleException("Missing ${missing.join(', ')}. Run modules/phone-ai/tools/get-models.sh first.")
+  }
 }

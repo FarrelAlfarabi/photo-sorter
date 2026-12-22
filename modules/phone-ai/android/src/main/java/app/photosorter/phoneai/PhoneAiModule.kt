@@ -10,7 +10,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
-import android.graphics.Rect
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.BatteryManager
@@ -22,22 +21,23 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
+import java.nio.channels.FileChannel
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 private const val SIDE = 224
+
+/** Photos are opened at twice that size and then halved, so that no pixel is skipped. */
+private const val OPEN_SIDE = 2 * SIDE
 
 /** The person finder looks at the whole photo, fitted into a square of this size. */
 private const val PEOPLE_SIDE = 416
 private const val PADDING = 114f
 private const val PERSON = 5 // Each row: x, y, width, height, "is there anything", then one score per kind. Person is first.
 private const val LOW_SCORE = 0.2f
-private val MEAN = floatArrayOf(0.48145466f, 0.4578275f, 0.40821073f)
-private val STD = floatArrayOf(0.26862954f, 0.26130258f, 0.27577711f)
 
-/** Runs the small picture model on the phone. Photos are opened, read and dropped here; nothing is sent anywhere. */
+/** Runs the picture model on the phone. Photos are opened, read and dropped here; nothing is sent anywhere. */
 class PhoneAiModule : Module() {
   private val context: Context
     get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
@@ -54,11 +54,13 @@ class PhoneAiModule : Module() {
 
     AsyncFunction("load") {
       if (imageModel == null) imageModel = open("image.onnx")
-      if (textModel == null) textModel = open("text.onnx")
     }
 
     AsyncFunction("imageVector") { uri: String ->
       val session = imageModel ?: throw IllegalStateException("Call load first")
+      // Words come before photos. Letting go of the word model keeps 110 MB free while photos are read.
+      textModel?.close()
+      textModel = null
       val square = loadSquare(Uri.parse(uri))
       val input = try {
         toModelInput(square)
@@ -70,7 +72,7 @@ class PhoneAiModule : Module() {
     }
 
     AsyncFunction("textVector") { ids: List<Int> ->
-      val session = textModel ?: throw IllegalStateException("Call load first")
+      val session = textModel ?: open("text.onnx").also { textModel = it }
       val data = LongArray(ids.size) { ids[it].toLong() }
       val env = OrtEnvironment.getEnvironment()
       OnnxTensor.createTensor(env, LongBuffer.wrap(data), longArrayOf(1, ids.size.toLong())).use { run(session, "input_ids", it) }
@@ -96,6 +98,11 @@ class PhoneAiModule : Module() {
       }
     }
 
+    // Progress for the user, and leave to keep working while another app is on screen.
+    Function("workStarted") { title: String -> WorkService.start(context, title); Unit }
+    Function("workProgress") { text: String, done: Int, total: Int -> WorkService.update(context, text, done, total); Unit }
+    Function("workFinished") { title: String, text: String -> WorkService.finish(context, title, text); Unit }
+
     AsyncFunction("battery") { readBattery() }
 
     Constant("hasTrash") { Build.VERSION.SDK_INT >= Build.VERSION_CODES.R }
@@ -117,43 +124,36 @@ class PhoneAiModule : Module() {
   }
 
   private fun open(name: String): OrtSession {
-    val bytes = context.assets.open("phone-ai/$name").use { it.readBytes() }
+    // Mapped, not read: the whole file as one array would not fit in the memory Android gives an app.
+    val model = context.assets.openFd("phone-ai/$name").use { file ->
+      file.createInputStream().use { it.channel.map(FileChannel.MapMode.READ_ONLY, file.startOffset, file.declaredLength) }
+    }
     val options = OrtSession.SessionOptions().apply {
       // More threads than fast cores makes phones slower and hotter.
       setIntraOpNumThreads(min(4, max(1, Runtime.getRuntime().availableProcessors() / 2)))
     }
     val env = OrtEnvironment.getEnvironment()
     env.setTelemetry(false) // The library can report usage to its maker. This app sends nothing.
-    return options.use { env.createSession(bytes, it) }
+    return options.use { env.createSession(model, it) }
   }
 
   private fun run(session: OrtSession, inputName: String, tensor: OnnxTensor): List<Float> =
-    session.run(mapOf(inputName to tensor)).use { result ->
+    session.run(mapOf(inputName to tensor), setOf("pooler_output")).use { result ->
       @Suppress("UNCHECKED_CAST")
       (result[0].value as Array<FloatArray>)[0].toList()
     }
 
-  /** The middle square of the photo, 224 by 224, turned the right way up. */
+  /** The whole photo squeezed into 224 by 224, turned the right way up. The model was trained on squeezed photos. */
   private fun loadSquare(uri: Uri): Bitmap {
-    if (Build.VERSION.SDK_INT >= 28) {
-      val source = ImageDecoder.createSource(context.contentResolver, uri)
-      return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-        val (w, h) = coverSize(info.size.width, info.size.height)
-        val left = (w - SIDE) / 2
-        val top = (h - SIDE) / 2
+    val big = if (Build.VERSION.SDK_INT >= 28) {
+      ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, _, _ ->
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-        decoder.setTargetSize(w, h)
-        decoder.crop = Rect(left, top, left + SIDE, top + SIDE)
+        decoder.setTargetSize(OPEN_SIDE, OPEN_SIDE)
       }
+    } else {
+      Bitmap.createScaledBitmap(loadRough(uri, OPEN_SIDE), OPEN_SIDE, OPEN_SIDE, true)
     }
-    return loadSquareOldPhones(uri)
-  }
-
-  private fun loadSquareOldPhones(uri: Uri): Bitmap {
-    val rough = loadRough(uri, SIDE)
-    val (w, h) = coverSize(rough.width, rough.height)
-    val scaled = Bitmap.createScaledBitmap(rough, w, h, true)
-    return Bitmap.createBitmap(scaled, (w - SIDE) / 2, (h - SIDE) / 2, SIDE, SIDE)
+    return Bitmap.createScaledBitmap(big, SIDE, SIDE, true).also { big.recycle() }
   }
 
   /** The whole photo, turned the right way up, with its long side at PEOPLE_SIDE. */
@@ -232,12 +232,6 @@ class PhoneAiModule : Module() {
     return found
   }
 
-  /** Smallest size that covers the square without stretching. */
-  private fun coverSize(width: Int, height: Int): Pair<Int, Int> {
-    val scale = SIDE.toFloat() / min(width, height)
-    return max(SIDE, (width * scale).roundToInt()) to max(SIDE, (height * scale).roundToInt())
-  }
-
   private fun toModelInput(square: Bitmap): FloatArray {
     val pixels = IntArray(SIDE * SIDE)
     square.getPixels(pixels, 0, SIDE, 0, 0, SIDE, SIDE)
@@ -245,9 +239,9 @@ class PhoneAiModule : Module() {
     val plane = SIDE * SIDE
     for (i in pixels.indices) {
       val p = pixels[i]
-      out[i] = (((p shr 16) and 255) / 255f - MEAN[0]) / STD[0]
-      out[plane + i] = (((p shr 8) and 255) / 255f - MEAN[1]) / STD[1]
-      out[2 * plane + i] = ((p and 255) / 255f - MEAN[2]) / STD[2]
+      out[i] = ((p shr 16) and 255) / 127.5f - 1f
+      out[plane + i] = ((p shr 8) and 255) / 127.5f - 1f
+      out[2 * plane + i] = (p and 255) / 127.5f - 1f
     }
     return out
   }

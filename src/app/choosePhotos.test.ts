@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Choice } from "../core/choice";
-import { daysAround, newestPhotos, photosFor, type Find, type Library, type LibraryPhoto } from "./choosePhotos";
+import { daysAround, newestPhotos, photosFor, stillThere, type Find, type Library, type LibraryPhoto } from "./choosePhotos";
 
 const at = (day: number, hour = 12) => new Date(2026, 5, day, hour).getTime();
 const p = (id: string, creationTime: number, extra: Partial<LibraryPhoto> = {}): LibraryPhoto => ({
@@ -83,7 +83,7 @@ describe("daysAround", () => {
   const all = [p("a1", at(1, 9)), p("a2", at(1, 15)), p("b", at(2)), p("trip", at(10)), p("c", at(12)), p("far", at(28)),
     p("Screenshot_1", at(11)), p("chat", 0), p("mine", at(9), { albumId: "own" })];
   const around = async (limit: number) =>
-    (await daysAround([all[3]], phone(all).library, new Set(["own"]), limit)).map((x) => x.id);
+    (await daysAround([at(10)], phone(all).library, new Set(["own"]), limit)).map((x) => x.id);
 
   it("gives one other photo per day, to learn where the user normally is", async () => {
     expect((await around(99)).sort()).toEqual(["a2", "b", "c", "far"]);
@@ -93,5 +93,17 @@ describe("daysAround", () => {
   });
   it("gives nothing when nothing was chosen", async () => {
     expect(await daysAround([], phone(all).library, new Set(), 99)).toEqual([]);
+  });
+});
+
+describe("stillThere", () => {
+  const all = [p("a", at(1)), p("b", at(2)), p("c", at(3)), p("undated", 0)];
+  it("gives the photos that are still on the phone", async () => {
+    expect(await stillThere(["a", "gone", "undated"], phone(all).library)).toEqual(new Set(["a", "undated"]));
+  });
+  it("stops reading the list once it has them all", async () => {
+    const { library, handedOut } = phone(all);
+    await stillThere(["c"], library);
+    expect(handedOut.has("a")).toBe(false);
   });
 });
