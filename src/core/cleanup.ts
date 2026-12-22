@@ -24,10 +24,15 @@ export interface CleanupPlan {
 }
 
 export interface CleanupOptions {
-  /** Sharpness below this counts as blurry. */
+  /** Sharpness below this means there is almost nothing to see. */
   blurThreshold?: number;
-  /** Hashes this many bits apart or fewer count as the same shot. */
+  /** Crispness below this means the photo is smeared or out of focus. */
+  crispThreshold?: number;
+  /** Hashes this many bits apart or fewer are copies of one photo, whenever they were taken. */
   maxHashDistance?: number;
+  /** A looser limit for shots taken within `burstSeconds` of each other. */
+  maxBurstDistance?: number;
+  burstSeconds?: number;
 }
 
 export function buildCleanupPlan(
@@ -35,8 +40,11 @@ export function buildCleanupPlan(
   analysis: Record<string, PhotoAnalysis>,
   opts: CleanupOptions = {},
 ): CleanupPlan {
-  const blurThreshold = opts.blurThreshold ?? 100;
-  const maxDistance = opts.maxHashDistance ?? 6;
+  const blurThreshold = opts.blurThreshold ?? 20;
+  const crispThreshold = opts.crispThreshold ?? 0.3;
+  const maxDistance = opts.maxHashDistance ?? 3;
+  const maxBurstDistance = opts.maxBurstDistance ?? 12;
+  const burstMs = (opts.burstSeconds ?? 10) * 1000;
 
   const cutById = new Map<string, Cut>();
   const candidates: PhotoMeta[] = [];
@@ -45,37 +53,35 @@ export function buildCleanupPlan(
     else if (analysis[p.id]) candidates.push(p);
   }
 
-  // Cluster near-identical shots with union-find. Pairwise is fine for a demo (a few thousand photos).
-  const parent = candidates.map((_, i) => i);
-  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
-  for (let i = 0; i < candidates.length; i++) {
-    for (let j = i + 1; j < candidates.length; j++) {
-      const d = hammingDistance(analysis[candidates[i].id].hash, analysis[candidates[j].id].hash);
-      if (d <= maxDistance) parent[find(j)] = find(i);
-    }
-  }
-  const clusters = new Map<number, PhotoMeta[]>();
-  candidates.forEach((p, i) => {
-    const root = find(i);
-    clusters.set(root, [...(clusters.get(root) ?? []), p]);
-  });
+  const isBlurry = (p: PhotoMeta) =>
+    analysis[p.id].sharpness < blurThreshold || analysis[p.id].crispness < crispThreshold;
+  // Plain pictures (sky, sunset, night) have similar hashes, so a loose match only counts within one burst.
+  const sameShot = (a: PhotoMeta, b: PhotoMeta) => {
+    const limit = Math.abs(a.takenAt - b.takenAt) <= burstMs ? maxBurstDistance : maxDistance;
+    return hammingDistance(analysis[a.id].hash, analysis[b.id].hash) <= limit;
+  };
 
-  const bursts: Burst[] = [];
-  for (const members of clusters.values()) {
-    if (members.length === 1) {
-      const [only] = members;
-      if (analysis[only.id].sharpness < blurThreshold) cutById.set(only.id, { id: only.id, reason: "blurry" });
-      continue;
-    }
-    const best = members.reduce((a, b) => (analysis[b.id].sharpness > analysis[a.id].sharpness ? b : a));
-    bursts.push({ bestId: best.id, ids: members.map((m) => m.id) });
-    for (const m of members) {
-      if (m.id !== best.id) cutById.set(m.id, { id: m.id, reason: "duplicate", keptId: best.id });
-    }
-  }
-
+  // Best photo first; each one claims the photos that match it directly. So a cut photo always looks like the kept one.
+  // Pairwise is fine for a demo (a few thousand photos).
   const order = new Map(photos.map((p, i) => [p.id, i]));
   const byOrder = (a: { id: string }, b: { id: string }) => order.get(a.id)! - order.get(b.id)!;
+  let left = [...candidates].sort(
+    (a, b) => Number(isBlurry(a)) - Number(isBlurry(b)) || analysis[b.id].sharpness - analysis[a.id].sharpness,
+  );
+  const bursts: Burst[] = [];
+  while (left.length) {
+    const [best, ...rest] = left;
+    const matches = rest.filter((p) => sameShot(best, p));
+    if (matches.length) {
+      bursts.push({ bestId: best.id, ids: [best, ...matches].sort(byOrder).map((p) => p.id) });
+      for (const m of matches) cutById.set(m.id, { id: m.id, reason: "duplicate", keptId: best.id });
+    } else if (isBlurry(best)) {
+      cutById.set(best.id, { id: best.id, reason: "blurry" });
+    }
+    const claimed = new Set(matches);
+    left = rest.filter((p) => !claimed.has(p));
+  }
+
   return {
     mode: "suggest-only",
     cuts: [...cutById.values()].sort(byOrder),

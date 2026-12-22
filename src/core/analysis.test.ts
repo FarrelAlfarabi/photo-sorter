@@ -74,8 +74,8 @@ const smearRows = (g: number[], w: number, by: number) =>
   });
 
 describe("crispness", () => {
-  it("is high for fine detail and low once the same picture is smeared", () => {
-    const sharp = noise(60, 60);
+  it("is high for hard edges and low once the same picture is smeared", () => {
+    const sharp = grid(60, 60, (x, y) => ((Math.floor(x / 20) + Math.floor(y / 20)) % 2) * 200);
     expect(crispness(sharp, 60, 60)).toBeGreaterThan(0.5);
     expect(crispness(smearRows(sharp, 60, 15), 60, 60)).toBeLessThan(0.3);
   });

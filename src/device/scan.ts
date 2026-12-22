@@ -3,12 +3,12 @@
 import * as MediaLibrary from "expo-media-library/legacy";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import jpeg from "jpeg-js";
-import { dHash, downsampleGray, laplacianVariance } from "../core/analysis";
+import { analyseGray } from "../core/analysis";
 import type { PhotoAnalysis, PhotoMeta } from "../core/types";
 import { base64ToBytes, rgbaToGray, toPhotoMeta } from "./convert";
 
-const W = 90;
-const H = 80;
+const W = 180;
+const H = 160;
 
 export interface ScanResult {
   photos: PhotoMeta[];
@@ -46,10 +46,7 @@ export async function scanLibrary(limit: number, onProgress: (done: number, tota
       });
       const decoded = jpeg.decode(base64ToBytes(small.base64!), { useTArray: true });
       const gray = rgbaToGray(decoded.data);
-      analysis[asset.id] = {
-        hash: dHash(downsampleGray(gray, decoded.width, decoded.height, 9, 8)),
-        sharpness: laplacianVariance(gray, decoded.width, decoded.height),
-      };
+      analysis[asset.id] = analyseGray(gray, decoded.width, decoded.height);
     } catch {
       // Leave this photo without analysis: it is never flagged as blurry or duplicate.
     }

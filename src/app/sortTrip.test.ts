@@ -4,7 +4,7 @@ import type { CleanupPlan } from "../core/cleanup";
 import { CONSENT_VERSION } from "../core/consent";
 import { createDescriptionCache } from "../core/descriptionCache";
 import type { PhotoMeta } from "../core/types";
-import { sortTrip, type SortTripInput, type SortTripResult } from "./sortTrip";
+import { leftOutText, sortTrip, type SortTripInput, type SortTripResult } from "./sortTrip";
 
 const T0 = Date.UTC(2026, 5, 1, 9);
 const meta = (id: string, h = 0): PhotoMeta => ({ id, takenAt: T0 + h * 3600_000, width: 1, height: 1, filename: id });
@@ -137,5 +137,19 @@ describe("sortTrip", () => {
     if (out.kind !== "done") throw new Error("expected done");
     expect(out.hitLimit).toBe(true);
     expect(out.notDescribed).toBe(1);
+  });
+});
+
+describe("leftOutText", () => {
+  it("says what was left out and that nothing was deleted", () => {
+    expect(leftOutText({ duplicate: 3, blurry: 1, screenshot: 2 })).toBe(
+      "Left out: 3 duplicates, 1 blurry photo, 2 screenshots. They are still on your phone.",
+    );
+  });
+  it("skips empty kinds and uses the right word for one", () => {
+    expect(leftOutText({ duplicate: 1, blurry: 0, screenshot: 0 })).toBe("Left out: 1 duplicate. It is still on your phone.");
+  });
+  it("is empty when nothing was left out", () => {
+    expect(leftOutText({ duplicate: 0, blurry: 0, screenshot: 0 })).toBe("");
   });
 });

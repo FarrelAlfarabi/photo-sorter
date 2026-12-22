@@ -17,4 +17,6 @@ export interface PhotoAnalysis {
   hash: string;
   /** Laplacian variance. Higher means sharper. */
   sharpness: number;
+  /** 0 to 1: how much fine detail a photo loses when it is blurred again. A smeared photo has little left to lose. */
+  crispness: number;
 }

@@ -3,12 +3,12 @@
 Edge: one tap turns a messy camera roll into clean trip albums. Then sort any trip by a plain request. On-device first, AI only where it adds something, cheap enough for a free tier.
 
 ## Flow
-1. **Scan (phone only, free).** Latest 500 photos. Time, GPS, fingerprint (dHash) and sharpness for each.
-2. **Trips and junk (phone only).** Trips by time gap and place jump. Junk: screenshots, blurry, duplicates (sharpest of a burst kept). Suggest-only; Android confirms deletes.
+1. **Scan (phone only, free).** Latest 500 photos. Time, GPS, fingerprint (dHash), sharpness and crispness for each.
+2. **Trips and junk (phone only).** Trips by time gap and place jump. Junk: screenshots, blurry, duplicates (sharpest of a burst kept). Suggest-only; Android confirms deletes. Junk goes in no group and no album, and the result screen says how many were left out.
 3. **Sort a trip by request.**
    - "By day" is answered on the phone with no AI.
    - Anything else needs descriptions. The app asks for consent once (names Google Gemini, says what is sent, can be turned off in Settings).
-   - Only new photos are described. Junk is never sent. Only the best shot of a burst is sent; its burst mates borrow its description.
+   - Only new photos are described. Junk is never sent. Only the best shot of a burst is sent; its burst mates are left out.
    - Each sent photo is a 512px JPEG. Re-encoding drops EXIF, so no GPS leaves the phone.
    - Descriptions are saved on the phone. Re-sorting sends text only and costs no photo allowance.
    - If the AI sort fails, a free offline word match runs instead. Photos without a description land in "Not sure".

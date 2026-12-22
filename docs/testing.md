@@ -14,7 +14,7 @@ Source: the Trip Cleanup Edge and Test Plan page (https://claude.ai/artifact/3io
 ## Manual, on a real Android phone
 1. Build a labelled set of about 300 consented photos (keep or cut, trip, day, best of burst).
 2. Run the app, export which ids it flagged, and score with `scoreCleanup` in `src/core/score.ts`.
-3. Tune `blurThreshold` and `maxHashDistance` in `src/core/cleanup.ts`.
+3. Tune `blurThreshold`, `crispThreshold`, `maxHashDistance` and `maxBurstDistance` in `src/core/cleanup.ts`.
 4. Sort test: 3 requests ("food, views, selfies", "by day", "people, places") on one trip. Compare with your own sort.
 5. Five-friend script from the test plan page.
 

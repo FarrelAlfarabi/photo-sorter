@@ -1,3 +1,5 @@
+import type { PhotoAnalysis } from "./types";
+
 /** Hash of a 9 by 8 grayscale grid: each bit says "is this pixel brighter than its right neighbour". */
 export function dHash(gray: number[]): string {
   if (gray.length !== 72) throw new Error(`dHash needs 72 values (9x8), got ${gray.length}`);
@@ -50,4 +52,45 @@ export function downsampleGray(gray: number[], w: number, h: number, outW: numbe
     }
   }
   return out;
+}
+
+/** Pixels averaged when blurring again. */
+const REBLUR = 5;
+
+/**
+ * Blurs the picture again, sideways and up and down, and measures how much of the pixel-to-pixel change disappears.
+ * Takes the weaker direction, because a moving hand smears one direction only.
+ */
+export function crispness(gray: number[], width: number, height: number): number {
+  if (gray.length !== width * height) throw new Error("grid size does not match width x height");
+  const alongRows = detailLost(gray, height, width, width, 1);
+  const alongColumns = detailLost(gray, width, height, 1, width);
+  return Math.min(alongRows, alongColumns);
+}
+
+/** `lines` lines of `length` pixels. `lineStep` jumps to the next line, `step` to the next pixel in a line. */
+function detailLost(gray: number[], lines: number, length: number, lineStep: number, step: number): number {
+  const half = (REBLUR - 1) / 2;
+  let total = 0;
+  let lost = 0;
+  for (let line = 0; line < lines; line++) {
+    const at = (k: number) => gray[line * lineStep + k * step];
+    for (let k = half; k + half + 1 < length; k++) {
+      const change = Math.abs(at(k + 1) - at(k));
+      // The blurred copy changes by (pixel entering the window - pixel leaving it) / window size.
+      const changeAfterBlur = Math.abs(at(k + half + 1) - at(k - half)) / REBLUR;
+      total += change;
+      lost += Math.max(0, change - changeAfterBlur);
+    }
+  }
+  return total === 0 ? 0 : lost / total;
+}
+
+/** Everything the clean up needs from one small grey copy. Sizes must be multiples of 90x80 and 9x8. */
+export function analyseGray(gray: number[], width: number, height: number): PhotoAnalysis {
+  return {
+    hash: dHash(downsampleGray(gray, width, height, 9, 8)),
+    sharpness: laplacianVariance(downsampleGray(gray, width, height, 90, 80), 90, 80),
+    crispness: crispness(gray, width, height),
+  };
 }

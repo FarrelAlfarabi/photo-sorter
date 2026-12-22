@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { AiLimitError, AiRateLimitError, type AiClient } from "../ai/client";
-import { sortTrip, type SortTripResult } from "../app/sortTrip";
+import { leftOutText, sortTrip, type SortTripResult } from "../app/sortTrip";
 import { albumPlan } from "../core/albums";
 import type { CleanupPlan } from "../core/cleanup";
 import { CONSENT_VERSION, type Consent } from "../core/consent";
@@ -148,6 +148,7 @@ export function TripScreen(p: Props) {
             {result.source === "offline" && "AI was unavailable, so this used the simple offline sort."}
             {result.hitLimit && ` ${result.notDescribed} photos were not described because your AI photos ran out.`}
           </Text>
+          {leftOutText(result.leftOut) !== "" && <Text style={s.small}>{leftOutText(result.leftOut)}</Text>}
           {result.groups.map((g) => (
             <View key={g.name} style={s.card}>
               <Text style={s.h3}>{`${g.name} (${g.photoIds.length})`}</Text>
