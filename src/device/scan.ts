@@ -4,7 +4,7 @@ import * as MediaLibrary from "expo-media-library/legacy";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import jpeg from "jpeg-js";
 import { analyseGray } from "../core/analysis";
-import { newestPhotos, photosFor, type Library } from "../app/choosePhotos";
+import { daysAround, newestPhotos, photosFor, type Library } from "../app/choosePhotos";
 import { moveToTrash } from "../app/trash";
 import type { Choice, Found } from "../core/choice";
 import type { PhotoAnalysis, PhotoMeta } from "../core/types";
@@ -15,6 +15,8 @@ import { loadOwnAlbums, rememberAlbum } from "./storage";
 const W = 180;
 const H = 160;
 const PAGE = 500;
+/** Enough other days to learn where the user normally is, and still only a few seconds of reading. */
+const OTHER_DAYS = 120;
 /**
  * Halves the picture step by step. Android's own shrink skips most pixels when it goes from 4000 to 180 in one go,
  * which makes smeared photos look crisp. In steps, every pixel counts.
@@ -23,6 +25,8 @@ const SHRINK = [8, 4, 2, 1].map((k) => ({ resize: { width: W * k, height: H * k 
 
 export interface ScanResult {
   photos: PhotoMeta[];
+  /** Date and place of some photos that were not chosen. Kept in memory only, to learn the usual area. */
+  others: PhotoMeta[];
   analysis: Record<string, PhotoAnalysis>;
   /** Asset id -> file uri, for thumbnails. */
   uris: Record<string, string>;
@@ -105,7 +109,8 @@ export async function photoAlbums(): Promise<AlbumInfo[]> {
 }
 
 /**
- * Reads the chosen photos, and no others, and works out time, place, hash and sharpness for each.
+ * Reads the chosen photos and works out time, place, hash and sharpness for each.
+ * Of other photos it only reads date and place, never the picture.
  * When `stopped` turns true it returns what it has so far.
  */
 export async function scanLibrary(
@@ -113,7 +118,8 @@ export async function scanLibrary(
   onProgress: (done: number, total: number) => void,
   stopped: () => boolean,
 ): Promise<ScanResult> {
-  const assets = await photosFor(choice, library, await ownAlbums());
+  const own = await ownAlbums();
+  const assets = await photosFor(choice, library, own);
   const photos: PhotoMeta[] = [];
   const analysis: Record<string, PhotoAnalysis> = {};
   const uris: Record<string, string> = {};
@@ -142,7 +148,16 @@ export async function scanLibrary(
     }
     onProgress(++done, assets.length);
   }
-  return { photos, analysis, uris, chosen: assets.length, unchecked: photos.length - Object.keys(analysis).length };
+  const others: PhotoMeta[] = [];
+  // Without places in the chosen photos there are no trips to find, so nothing else needs reading.
+  if (photos.some((p) => p.lat !== undefined)) {
+    for (const asset of await daysAround(assets, library, own, OTHER_DAYS)) {
+      if (stopped()) break;
+      const info = await photoInfo(asset.id);
+      if (info) others.push(toPhotoMeta(asset, info));
+    }
+  }
+  return { photos, others, analysis, uris, chosen: assets.length, unchecked: photos.length - Object.keys(analysis).length };
 }
 
 /** Creates one album per item, copying (never moving) photos. Returns album ids so the user can undo. */
@@ -165,7 +180,6 @@ export async function removeAlbums(albumIds: string[]): Promise<boolean> {
   return MediaLibrary.deleteAlbumsAsync(albumIds, false);
 }
 
-/** Android asks the user to confirm. Returns false if they decline. */
 /** Older phones have no trash, and there the app offers no removal at all. */
 export const canRemove = phoneModel?.hasTrash ?? false;
 

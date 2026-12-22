@@ -21,6 +21,7 @@ const NO_JUNK: CleanupPlan = { mode: "suggest-only", cuts: [], bursts: [] };
 
 interface Scan {
   photos: PhotoMeta[];
+  others: PhotoMeta[];
   uris: Record<string, string>;
   notes: string[];
   /** All suggestions, also the ones the user unticked. */
@@ -80,7 +81,7 @@ export default function App() {
     };
   }, [choice, scan, access]);
 
-  const sets = useMemo(() => scan && photoSets(scan.photos, notTrips, tz), [scan?.photos, notTrips, tz]);
+  const sets = useMemo(() => scan && photoSets(scan.photos, notTrips, tz, scan.others), [scan?.photos, scan?.others, notTrips, tz]);
   const plan = useMemo(() => scan && withoutKept(scan.plan, scan.kept), [scan]);
 
   function rejectTrip({ start, end }: PhotoSet) {
@@ -124,7 +125,7 @@ export default function App() {
     setProgress("Starting...");
     try {
       const start = performance.now();
-      const { photos, analysis, uris, chosen, unchecked } = await scanLibrary(
+      const { photos, others, analysis, uris, chosen, unchecked } = await scanLibrary(
         choice,
         (d, t) => setProgress(`Looking at photo ${d} of ${t}`),
         () => stop.current,
@@ -140,7 +141,7 @@ export default function App() {
         ...(unchecked ? [`${unchecked} photos could not be checked for blur or duplicates.`] : []),
       ];
       const kept = new Set(await loadKept());
-      setScan({ photos, uris, notes, plan: buildCleanupPlan(photos, analysis), kept });
+      setScan({ photos, others, uris, notes, plan: buildCleanupPlan(photos, analysis), kept });
     } catch (e) {
       Alert.alert("Could not scan", e instanceof Error ? e.message : String(e));
     } finally {

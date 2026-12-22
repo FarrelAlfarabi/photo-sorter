@@ -78,11 +78,14 @@ function usualPlaces(located: (PhotoMeta & Place)[]): Place[] {
 const fromCamera = (p: PhotoMeta) => p.hasCameraExif !== false && !p.roughTime && !looksLikeScreenshot(p);
 const hasPlace = (p: PhotoMeta): p is PhotoMeta & Place => p.lat !== undefined && p.lon !== undefined;
 
-/** Times the user was clearly away from their usual places. Without saved places nothing is a trip: we do not guess. */
-export function findTrips(photos: PhotoMeta[]): Trip[] {
+/**
+ * Times the user was clearly away from their usual places. Without saved places nothing is a trip: we do not guess.
+ * `others` are photos the user did not choose. They only help to learn the usual places and never end up in a trip.
+ */
+export function findTrips(photos: PhotoMeta[], others: PhotoMeta[] = []): Trip[] {
   const camera = photos.filter(fromCamera).sort((a, b) => a.takenAt - b.takenAt);
   const located = camera.filter(hasPlace);
-  const usual = usualPlaces(located);
+  const usual = usualPlaces([...located, ...others.filter(fromCamera).filter(hasPlace)]);
   if (!usual.length) return [];
 
   const runs: PhotoMeta[][] = [];
@@ -118,10 +121,15 @@ export interface PhotoSets {
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-export function photoSets(photos: PhotoMeta[], notTrips: { start: number; end: number }[], tzOffsetMinutes: number): PhotoSets {
+export function photoSets(
+  photos: PhotoMeta[],
+  notTrips: { start: number; end: number }[],
+  tzOffsetMinutes: number,
+  others: PhotoMeta[] = [],
+): PhotoSets {
   const sorted = [...photos].sort((a, b) => a.takenAt - b.takenAt);
   const rejected = (t: Trip) => notTrips.some((n) => n.start <= t.end && t.start <= n.end);
-  const trips = findTrips(sorted)
+  const trips = findTrips(sorted, others)
     .filter((t) => !rejected(t))
     .map((t) => ({ ...t, title: tripTitle(t, tzOffsetMinutes) }))
     .reverse();
