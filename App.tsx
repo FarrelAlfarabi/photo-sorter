@@ -7,7 +7,7 @@ import { toggleKept, withoutKept, type Kept } from "./src/core/review";
 import { groupIntoTrips, type Trip } from "./src/core/trips";
 import type { PhotoMeta } from "./src/core/types";
 import { phoneModel } from "./src/device/phoneModel";
-import { corrections } from "./src/device/storage";
+import { corrections, loadKept, saveKept } from "./src/device/storage";
 import { deletePhotos, ensurePermission, scanLibrary } from "./src/device/scan";
 import { createPhoneSorter } from "./src/phoneAi/runSort";
 import { HomeScreen } from "./src/ui/HomeScreen";
@@ -65,10 +65,17 @@ export default function App() {
     setProgress("Starting...");
     try {
       const { photos, analysis, uris } = await scanLibrary(SCAN_LIMIT, (d, t) => setProgress(`Looking at photo ${d} of ${t}`));
-      setScan({ photos, uris, trips: groupIntoTrips(photos), plan: buildCleanupPlan(photos, analysis), kept: new Set() });
+      setScan({ photos, uris, trips: groupIntoTrips(photos), plan: buildCleanupPlan(photos, analysis), kept: new Set(await loadKept()) });
     } finally {
       setProgress(null);
     }
+  }
+
+  function toggle(id: string) {
+    if (!scan) return;
+    const kept = toggleKept(scan.kept, id);
+    setScan({ ...scan, kept });
+    saveKept(kept);
   }
 
   async function removeJunk() {
@@ -103,7 +110,7 @@ export default function App() {
         plan={scan.plan}
         kept={scan.kept}
         uris={scan.uris}
-        onToggle={(id) => setScan((now) => now && { ...now, kept: toggleKept(now.kept, id) })}
+        onToggle={toggle}
         onBack={() => setRoute({ name: "home" })}
         onRemove={removeJunk}
       />

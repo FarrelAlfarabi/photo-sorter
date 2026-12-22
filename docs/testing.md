@@ -3,13 +3,14 @@
 Source: the Trip Cleanup Edge and Test Plan page (https://claude.ai/artifact/3ioER5xLG6HuvMymB4H32C). Cost: zero.
 
 ## Automated (TDD, run on every change)
-`npm test` runs all unit tests (app, server handlers, and the SQL migration in an in-memory Postgres). Rule: write the failing test first, then the code.
+`npm test` runs all unit tests. Rule: write the failing test first, then the code.
 - trips: time gaps, place jumps, days and time zones
 - analysis: fingerprint, sharpness, shrinking
 - screenshots, cleanup plan (never cuts the best shot of a burst; one cut per photo)
 - score: wrong-cut rate and catch rate against the gates below
-- server: quota, describe/sort/usage handlers, model swap, key never leaks, SQL allowance and RLS
-- app: describe plan, offline sort, albums, ads, consent, cache, AI client, sort-a-trip flow
+- offline: no internet permission, no server or ad library, no code that calls a server
+- phoneAi: request reading, translation, matching, people, neighbours, learning, speed report
+- app: groups, albums, review, sort-a-trip flow
 
 ## Manual, on a real Android phone
 1. Build a labelled set of about 300 consented photos (keep or cut, trip, day, best of burst).
@@ -26,4 +27,4 @@ Source: the Trip Cleanup Edge and Test Plan page (https://claude.ai/artifact/3io
 | Best-pick hit rate | 70% or more | under 55% |
 
 ## Data rules
-Only consented photos. Delete the set after testing. Free Gemini tier may use inputs to improve Google products, so no AI labeling on private photos.
+Only consented photos. Delete the set after testing. Private photos stay out of this public repo.

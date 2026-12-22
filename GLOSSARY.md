@@ -11,11 +11,11 @@
 - **Left out**: photos the clean up suggests removing. They go in no group and no album, and the result screen says how many.
 - **Wrong-cut rate**: share of good photos wrongly suggested for removal. The hard test gate.
 - **Catch rate**: share of real junk the app found.
-- **Description**: one-line AI summary plus tags for one 512px preview (Gemini now, swappable). Saved on the phone; paid for once.
 - **Request**: what the user types to sort a trip, e.g. "food, views, selfies".
-- **Allowance**: AI photos a user may still describe: 100 free a month plus trip pack photos.
-- **Trip pack**: $2.99 purchase, 2,000 photos, no ads.
-- **Not sure**: group for photos the sort could not place or that have no description.
-- **Demo mode**: no server set up; fake labels, nothing uploaded.
+- **Not sure**: group for photos the sort could not place or could not open.
 - **Phone model**: the small picture model shipped inside the app (TinyCLIP). Runs on the phone, uploads nothing.
 - **Everyday words**: 60 common things a photo can show. A group must clearly beat them, or the photo goes to Not sure.
+- **Ready made group**: a group name shown as a button. Each was scored on real photos.
+- **Person finder**: the small model that says how much of a photo a person covers (YOLOX-Nano).
+- **Correction**: a photo the user moved to another group. Saved on the phone, used in later sorts, can be reset.
+- **Neighbours**: photos taken within 5 minutes and 200 m. They can decide for an unclear photo.

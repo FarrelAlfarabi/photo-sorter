@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addAlbums, collectPhotos, parseAlbumIds } from "./ownAlbums";
+import { addIds, collectPhotos, parseIds } from "./ownAlbums";
 
 /** A library that hands out photos in pages of two. */
 const library = (items: { id: string; albumId?: string }[]) => {
@@ -30,14 +30,14 @@ describe("collectPhotos", () => {
   });
 });
 
-describe("remembered albums", () => {
-  it("adds new album ids once", () => {
-    expect(addAlbums(["1"], ["1", "2"])).toEqual(["1", "2"]);
+describe("remembered ids", () => {
+  it("adds new ids once", () => {
+    expect(addIds(["1"], ["1", "2"])).toEqual(["1", "2"]);
   });
-  it("reads broken or missing storage as no albums", () => {
-    expect(parseAlbumIds(null)).toEqual([]);
-    expect(parseAlbumIds("{oops")).toEqual([]);
-    expect(parseAlbumIds('{"a":1}')).toEqual([]);
-    expect(parseAlbumIds('["1",2]')).toEqual(["1"]);
+  it("reads broken or missing storage as nothing remembered", () => {
+    expect(parseIds(null)).toEqual([]);
+    expect(parseIds("{oops")).toEqual([]);
+    expect(parseIds('{"a":1}')).toEqual([]);
+    expect(parseIds('["1",2]')).toEqual(["1"]);
   });
 });

@@ -1,6 +1,7 @@
 # 0002. Server-side allowance, photo-free ads, consent before upload
 
 Status: accepted (2026-12-15, built for review)
+Replaced by 0003.
 
 ## Decision
 - The AI allowance (100 free photos a month, then trip pack photos) is counted on the server in SQL, per anonymous Supabase user. The app only shows it.
