@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { albumsText, describe, expect, it } from "vitest";
 import { albumPlan, safeAlbumName, tripTitle } from "./albums";
 
 describe("tripTitle", () => {
@@ -38,5 +38,17 @@ describe("albumPlan", () => {
   it("can leave out the Not sure group", () => {
     const plan = albumPlan("T", [{ name: "Not sure", photoIds: ["a"] }], { skip: ["Not sure"] });
     expect(plan).toEqual([]);
+  });
+});
+
+describe("albumsText", () => {
+  const plan = [{ name: "1 to 3 Jun 2026 - food", photoIds: ["a", "b"] }, { name: "1 to 3 Jun 2026 - beach", photoIds: ["c"] }];
+  it("says what is in the gallery now, and under which name", () => {
+    expect(albumsText(plan, 2, 3)).toBe(
+      'Your gallery now has 2 new albums with 3 photos, such as "1 to 3 Jun 2026 - food". The photos were copied, so the originals are still where they were. Some gallery apps put new albums further down the list. Tap Undo to remove them.',
+    );
+  });
+  it("is honest when some photos could not be copied", () => {
+    expect(albumsText(plan, 2, 2)).toMatch(/^Only 2 of 3 photos could be copied\. Your gallery now has 2 new albums with 2 photos/);
   });
 });
