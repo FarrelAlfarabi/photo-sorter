@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createCorrections } from "./learn";
 import { createPhoneSorter, type PhoneModel } from "./runSort";
 
 function fake(over: Partial<PhoneModel> = {}) {
@@ -81,5 +82,33 @@ describe("createPhoneSorter", () => {
     const r = await createPhoneSorter(model, now).sort("food, people", [{ id: "x", uri: "bad" }]);
     expect(r.groups).toEqual([{ name: "Not sure", photoIds: ["x"] }]);
     expect(r.speed.failed).toBe(1);
+  });
+
+  describe("learning from the user", () => {
+    const disk = () => {
+      let v: string | null = null;
+      return { getItem: async () => v, setItem: async (_: string, next: string) => void (v = next) };
+    };
+    it("keeps a moved photo where the user put it, also after a restart and in the other language", async () => {
+      const store = disk();
+      const s = createPhoneSorter(fake().model, now, createCorrections(store));
+      await s.sort("food, beach", photos);
+      await s.move("food, beach", "1", "food", "beach");
+      expect((await s.sort("food, beach", photos)).groups).toEqual([{ name: "beach", photoIds: ["1", "2"] }]);
+      const later = createPhoneSorter(fake().model, now, createCorrections(store));
+      expect((await later.sort("makanan, pantai", photos)).groups).toEqual([{ name: "pantai", photoIds: ["1", "2"] }]);
+    });
+    it("remembers 'Not sure' as an answer too", async () => {
+      const s = createPhoneSorter(fake().model, now, createCorrections(disk()));
+      await s.sort("food", photos);
+      await s.move("food", "1", "food", "Not sure");
+      expect((await s.sort("food", photos)).groups).toEqual([{ name: "Not sure", photoIds: ["1", "2"] }]);
+    });
+    it("works for people groups", async () => {
+      const s = createPhoneSorter(fake().model, now, createCorrections(disk()));
+      await s.sort("people, no people", photos);
+      await s.move("people, no people", "1", "no people", "people");
+      expect((await s.sort("orang, tanpa orang", photos)).groups).toEqual([{ name: "orang", photoIds: ["1", "2"] }]);
+    });
   });
 });

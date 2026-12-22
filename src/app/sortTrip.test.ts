@@ -33,13 +33,19 @@ describe("sortTrip", () => {
     const onProgress = vi.fn();
     const inp = input({ onProgress });
     const out = await sortTrip(inp);
-    expect(inp.sorter!.sort).toHaveBeenCalledWith("food", [{ id: "a", uri: "file://a" }, { id: "b", uri: "file://b" }], onProgress);
+    expect(inp.sorter!.sort).toHaveBeenCalledWith("food", [{ id: "a", uri: "file://a", moment: { takenAt: T0 } }, { id: "b", uri: "file://b", moment: { takenAt: T0 + 30 * 3600_000 } }], onProgress);
     expect(out).toEqual({
       groups: [{ name: "food", photoIds: ["a", "b"] }],
       source: "phone-ai",
       unread: 1,
       leftOut: { duplicate: 0, blurry: 0, screenshot: 0 },
     });
+  });
+
+  it("does not trust the date of a photo that lost its camera data", async () => {
+    const inp = input({ photos: [{ ...meta("a"), hasCameraExif: false }] });
+    await sortTrip(inp);
+    expect(inp.sorter!.sort).toHaveBeenCalledWith("food", [{ id: "a", uri: "file://a" }], undefined);
   });
 
   it("says so when the model is missing from the build, but 'by day' still works", async () => {

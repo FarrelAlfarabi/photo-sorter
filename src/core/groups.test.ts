@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { builtInSort } from "./groups";
+import { builtInSort, movePhoto } from "./groups";
 import type { PhotoMeta } from "./types";
 
 const H = 3600_000;
@@ -18,5 +18,23 @@ describe("builtInSort", () => {
   );
   it("returns null for requests about what is in the photo", () => {
     expect(builtInSort("food and views", [meta("a", 0)], 0)).toBeNull();
+  });
+});
+
+describe("movePhoto", () => {
+  const groups = [{ name: "food", photoIds: ["a", "b"] }, { name: "Not sure", photoIds: ["c"] }];
+  const order = ["food", "beach"];
+  it("moves a photo to another group", () => {
+    expect(movePhoto(groups, "c", "food", order)).toEqual([{ name: "food", photoIds: ["a", "b", "c"] }]);
+  });
+  it("can fill a group that had no photos yet, in the order typed", () => {
+    expect(movePhoto(groups, "a", "beach", order)).toEqual([
+      { name: "food", photoIds: ["b"] },
+      { name: "beach", photoIds: ["a"] },
+      { name: "Not sure", photoIds: ["c"] },
+    ]);
+  });
+  it("can send a photo to Not sure", () => {
+    expect(movePhoto(groups, "a", "Not sure", order)[1]).toEqual({ name: "Not sure", photoIds: ["c", "a"] });
   });
 });
