@@ -14,3 +14,6 @@ Status: accepted (2026-12-22, Farrel: the app must be free and use no Gemini at 
 ## Consequences
 - The app is about 30 MB bigger, and sorting speed depends on the phone.
 - Ads later would need the internet permission back. That would break the promise above, so it needs a new decision.
+
+## Update, version 1.3.0
+The picture model is now SigLIP base patch16 224, 8 bit (Apache 2.0, 211 MB) instead of TinyCLIP (25 MB), because Farrel put accuracy ahead of download size. Scores are in `docs/phone-ai-test.md`. The rest of this decision stands.

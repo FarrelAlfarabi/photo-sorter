@@ -13,14 +13,16 @@
 - **Hash (dHash)**: a 64-bit fingerprint of a picture's shape. Similar pictures have similar fingerprints.
 - **Sharpness**: Laplacian variance of a small grayscale copy. Very low means there is almost nothing to see. Also picks the best shot.
 - **Crispness**: how much fine detail a photo loses when it is blurred again, 0 to 1. Low means smeared or out of focus.
-- **Left out**: photos the clean up suggests removing. They go in no group and no album, and the result screen says how many.
+- **Left out**: photos of a sorted set that go in no group and no album: clean up suggestions, near copies, and pictures that are not a photo. They stay on the phone, and the result screen says how many.
+- **Near copy**: the same shot as another photo in the set, or almost the same within 10 minutes. Only the one that fits its group best is shown.
+- **Not a photo**: a picture of a screen or paper, such as a chat, a receipt or a code. It goes in no group.
 - **Wrong-cut rate**: share of good photos wrongly suggested for removal. The hard test gate.
 - **Catch rate**: share of real junk the app found.
 - **Placed right**: share of the photos put in a group that belong there. The more important of the two sorting scores. Target 95%.
 - **Found**: share of the photos that belong in a group that were put there. Target 85%.
 - **Request**: what the user types to sort a trip, e.g. "food, views, selfies".
 - **Not sure**: group for photos the sort could not place or could not open.
-- **Phone model**: the small picture model shipped inside the app (TinyCLIP). Runs on the phone, uploads nothing.
+- **Phone model**: the picture model shipped inside the app. Runs on the phone, uploads nothing.
 - **Everyday words**: 60 common things a photo can show. A group must clearly beat them, or the photo goes to Not sure.
 - **Ready made group**: a group name shown as a button. Each was scored on real photos.
 - **Person finder**: the small model that says how much of a photo a person covers (YOLOX-Nano).
