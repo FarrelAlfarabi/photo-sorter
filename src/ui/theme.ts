@@ -1,4 +1,4 @@
-import { StyleSheet } from "react-native";
+import { StatusBar, StyleSheet } from "react-native";
 
 export const colors = {
   bg: "#f3f6f7",
@@ -12,8 +12,9 @@ export const colors = {
 };
 
 export const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
-  scroll: { padding: 16, paddingTop: 56, paddingBottom: 48, gap: 12 },
+  // Android draws the app behind the clock and the navigation buttons. Keep both clear.
+  root: { flex: 1, backgroundColor: colors.bg, paddingTop: StatusBar.currentHeight ?? 24 },
+  scroll: { padding: 16, paddingTop: 28, paddingBottom: 96, gap: 12 },
   title: { fontSize: 28, fontWeight: "700", color: colors.ink },
   h2: { fontSize: 20, fontWeight: "700", color: colors.ink },
   h3: { fontSize: 16, fontWeight: "700", color: colors.ink, marginTop: 4 },

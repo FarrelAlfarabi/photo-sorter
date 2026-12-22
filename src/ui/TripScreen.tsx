@@ -113,7 +113,7 @@ export function TripScreen(p: Props) {
         <Text style={s.small}>Tap groups, or type your own in English or Indonesian.</Text>
         <GroupButtons request={request} onChange={setRequest} />
         <Button label="Or sort by day" kind="ghost" onPress={() => setRequest("by day")} />
-        <Button label="Sort" onPress={() => run()} disabled={!request.trim() || working !== null} />
+        <Button label={working ?? "Sort"} onPress={() => run()} disabled={!request.trim() || working !== null} />
         <Text style={s.small}>The first sort reads each photo once, so sorting again is quick.</Text>
       </View>
 
