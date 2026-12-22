@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createPhoneSorter, type PhoneModel } from "./runSort";
 
 function fake(over: Partial<PhoneModel> = {}) {
-  const calls = { image: 0, text: 0, load: 0 };
+  const calls = { image: 0, text: 0, load: 0, people: 0 };
   const model: PhoneModel = {
     load: async () => void calls.load++,
     imageVector: async (uri) => {
@@ -13,6 +13,10 @@ function fake(over: Partial<PhoneModel> = {}) {
     textVector: async (ids) => {
       calls.text++;
       return ids.includes(1559) ? [1, 0, 0] : ids.includes(2117) ? [0, 1, 0] : [ids.length % 3 ? 0.1 : 0, 0.05, 1];
+    },
+    personBoxes: async (uri) => {
+      calls.people++;
+      return uri === "beach.jpg" ? [[0.9, 0.3]] : [];
     },
     battery: async () => ({ percent: 50, microAmpHours: null, charging: false }),
     ...over,
@@ -55,5 +59,27 @@ describe("createPhoneSorter", () => {
     const seen: string[] = [];
     await createPhoneSorter(model, now).sort("food", photos, (d, n) => seen.push(`${d}/${n}`));
     expect(seen).toEqual(["1/2", "2/2"]);
+  });
+  it("looks for people only when asked, and once per photo", async () => {
+    const { model, calls } = fake();
+    const s = createPhoneSorter(model, now);
+    await s.sort("food", photos);
+    expect(calls.people).toBe(0);
+    const r = await s.sort("people, no people", photos);
+    expect(r.groups).toEqual([{ name: "people", photoIds: ["2"] }, { name: "no people", photoIds: ["1"] }]);
+    await s.sort("orang", photos);
+    expect(calls.people).toBe(2);
+  });
+  it("does not run the picture model when only people were asked for", async () => {
+    const { model, calls } = fake();
+    await createPhoneSorter(model, now).sort("people", photos);
+    expect(calls.image).toBe(0);
+    expect(calls.text).toBe(0);
+  });
+  it("puts a photo in Not sure when the people check fails, and counts it once", async () => {
+    const { model } = fake({ personBoxes: async () => Promise.reject(new Error("cannot decode")) });
+    const r = await createPhoneSorter(model, now).sort("food, people", [{ id: "x", uri: "bad" }]);
+    expect(r.groups).toEqual([{ name: "Not sure", photoIds: ["x"] }]);
+    expect(r.speed.failed).toBe(1);
   });
 });

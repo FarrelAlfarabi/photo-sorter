@@ -28,6 +28,36 @@ describe("parseGroups", () => {
   });
 });
 
+describe("parseGroups in Indonesian", () => {
+  it("shows the typed name and matches the English word", () => {
+    expect(parseGroups("makanan, pantai")).toEqual([
+      { name: "makanan", words: ["food"] },
+      { name: "pantai", words: ["beach"] },
+    ]);
+  });
+  it("reads 'dan' like 'and'", () => {
+    expect(parseGroups("makanan dan minuman, pantai")[0]).toEqual({ name: "makanan dan minuman", words: ["food", "drinks"] });
+    expect(parseGroups("makanan, pantai dan gunung").map((g) => g.name)).toEqual(["makanan", "pantai", "gunung"]);
+  });
+  it("drops the asking part", () => {
+    expect(parseGroups("tolong urutkan foto saya menjadi makanan, pantai").map((g) => g.name)).toEqual(["makanan", "pantai"]);
+    expect(parseGroups("kelompokkan ke makanan dan pantai").map((g) => g.name)).toEqual(["makanan", "pantai"]);
+  });
+});
+
+describe("parseGroups with people", () => {
+  it("marks people groups instead of sending them to the picture model", () => {
+    expect(parseGroups("orang, tanpa orang, food")).toEqual([
+      { name: "orang", words: [], people: "with" },
+      { name: "tanpa orang", words: [], people: "without" },
+      { name: "food", words: ["food"] },
+    ]);
+  });
+  it("can join people with another word", () => {
+    expect(parseGroups("people and animals, beach")[0]).toEqual({ name: "people and animals", words: ["animals"], people: "with" });
+  });
+});
+
 describe("promptsFor", () => {
   it("asks each word two ways, as tested", () => {
     expect(promptsFor("food")).toEqual(["food", "a photo of food"]);
@@ -58,9 +88,44 @@ describe("matchPhotos", () => {
     ]);
   });
   it("sends a photo to Not sure when everyday words fit as well", () => {
-    expect(matchPhotos(groups, words, everyday, { x: f(0, 0.05, 1) }, 100)).toEqual([{ name: "Not sure", photoIds: ["x"] }]);
+    expect(matchPhotos(groups, words, everyday, { x: f(0, 0.05, 1) }, {}, 100)).toEqual([{ name: "Not sure", photoIds: ["x"] }]);
   });
   it("puts unreadable photos in Not sure", () => {
     expect(matchPhotos(groups, words, everyday, { x: null })).toEqual([{ name: "Not sure", photoIds: ["x"] }]);
+  });
+
+  describe("with people groups", () => {
+    const beach: WordGroup = { name: "beach", words: ["beach"] };
+    const people: WordGroup = { name: "people", words: [], people: "with" };
+    const empty: WordGroup = { name: "no people", words: [], people: "without" };
+    const selfies: WordGroup = { name: "selfies", words: ["selfies"] };
+    const nothing = f(0, 0, 1);
+    const w = { ...words, selfies: f(0, 1, 0) };
+    const where = (gs: WordGroup[], photo: Float32Array | null, share?: number) =>
+      matchPhotos(gs, w, everyday, { p: photo }, share === undefined ? {} : { p: share })[0].name;
+
+    it("splits photos by whether a person was found", () => {
+      expect(where([people, empty], nothing, 0.1)).toBe("people");
+      expect(where([people, empty], nothing, 0)).toBe("no people");
+    });
+    it("ignores a tiny figure far away", () => {
+      expect(where([people, empty], nothing, 0.01)).toBe("no people");
+    });
+    it("prefers people when a person fills a good part of the photo, else the place", () => {
+      expect(where([beach, people], f(0, 1, 0), 0.4)).toBe("people");
+      expect(where([beach, people], f(0, 1, 0), 0.05)).toBe("beach");
+    });
+    it("keeps a selfie in selfies", () => {
+      expect(where([people, selfies], f(0, 1, 0), 0.6)).toBe("selfies");
+    });
+    it("is Not sure when the people check failed", () => {
+      expect(where([people, empty], nothing)).toBe("Not sure");
+    });
+    it("works when only people groups were typed", () => {
+      expect(matchPhotos([people], {}, [], { p: nothing, q: nothing }, { p: 0.3, q: 0 })).toEqual([
+        { name: "people", photoIds: ["p"] },
+        { name: "Not sure", photoIds: ["q"] },
+      ]);
+    });
   });
 });

@@ -1,0 +1,22 @@
+import { describe, expect, it } from "vitest";
+import { builtInSort } from "./groups";
+import type { PhotoMeta } from "./types";
+
+const H = 3600_000;
+const T0 = Date.UTC(2026, 5, 1, 9);
+const meta = (id: string, h: number): PhotoMeta => ({ id, takenAt: T0 + h * H, width: 1, height: 1, filename: id });
+
+describe("builtInSort", () => {
+  it.each(["by day", "Sort by day", "day by day", "per hari", "urutkan per hari", "berdasarkan hari"])(
+    "sorts by day without looking at the pictures: %s",
+    (request) => {
+      expect(builtInSort(request, [meta("a", 0), meta("b", 30)], 0)).toEqual([
+        { name: "Day 1 (2026-06-01)", photoIds: ["a"] },
+        { name: "Day 2 (2026-06-02)", photoIds: ["b"] },
+      ]);
+    },
+  );
+  it("returns null for requests about what is in the photo", () => {
+    expect(builtInSort("food and views", [meta("a", 0)], 0)).toBeNull();
+  });
+});
