@@ -15,7 +15,6 @@ import { loadOwnAlbums, rememberAlbum } from "./storage";
 const W = 180;
 const H = 160;
 const PAGE = 500;
-const COPY_AT_ONCE = 20;
 /** Enough other days to learn where the user normally is, and still only a few seconds of reading. */
 const OTHER_DAYS = 120;
 /**
@@ -169,25 +168,37 @@ export async function otherDays(photos: PhotoMeta[], stopped: () => boolean = ()
 /** Which of these photos were not deleted since. */
 export const photosStillThere = (ids: string[]) => stillThere(ids, library);
 
-/** Creates one album per item, copying (never moving) photos. Returns album ids so the user can undo. */
-export async function createAlbums(items: { name: string; photoIds: string[] }[], onProgress: (done: number, total: number) => void): Promise<string[]> {
+export interface MadeAlbums {
+  /** So the user can undo. */
+  ids: string[];
+  /** Counted in the phone's gallery afterwards. */
+  photos: number;
+}
+
+/** Creates one album per item, copying (never moving) photos. A photo that cannot be copied does not stop the rest. */
+export async function createAlbums(items: { name: string; photoIds: string[] }[], onProgress: (done: number, total: number) => void): Promise<MadeAlbums> {
   const total = items.reduce((sum, i) => sum + i.photoIds.length, 0);
   let done = 0;
   const ids: string[] = [];
   for (const item of items) {
-    const [first, ...rest] = item.photoIds;
-    if (!first) continue;
-    const album = await MediaLibrary.createAlbumAsync(item.name, first, true);
-    await rememberAlbum(album.id);
-    onProgress(++done, total);
-    for (let i = 0; i < rest.length; i += COPY_AT_ONCE) {
-      const part = rest.slice(i, i + COPY_AT_ONCE);
-      await MediaLibrary.addAssetsToAlbumAsync(part, album, true);
-      onProgress((done += part.length), total);
+    let album: MediaLibrary.Album | null = null;
+    for (const id of item.photoIds) {
+      try {
+        if (album) await MediaLibrary.addAssetsToAlbumAsync([id], album, true);
+        else {
+          album = await MediaLibrary.createAlbumAsync(item.name, id, true);
+          await rememberAlbum(album.id);
+          ids.push(album.id);
+        }
+      } catch {
+        // Counted below: the user hears how many are really there.
+      }
+      onProgress(++done, total);
     }
-    ids.push(album.id);
   }
-  return ids;
+  let photos = 0;
+  for (const album of ids) photos += (await MediaLibrary.getAssetsAsync({ album, mediaType: "photo", first: 1 })).totalCount;
+  return { ids, photos };
 }
 
 /** Undo: removes the albums the app made. On Android this deletes the copies inside them; originals stay. */
@@ -199,6 +210,6 @@ export async function removeAlbums(albumIds: string[]): Promise<boolean> {
 /** Older phones have no trash, and there the app offers no removal at all. */
 export const canRemove = phoneModel?.hasTrash ?? false;
 
-/** Returns the photos that went to the trash. */
+/** Returns the photos that really went to the trash. */
 export const removePhotos = (ids: string[]): Promise<string[]> =>
-  moveToTrash(ids, (part) => phoneModel?.trash(part) ?? Promise.resolve(false));
+  moveToTrash(ids, (part) => phoneModel?.trash(part) ?? Promise.resolve(false), photosStillThere);

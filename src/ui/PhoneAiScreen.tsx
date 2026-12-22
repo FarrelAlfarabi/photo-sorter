@@ -68,7 +68,7 @@ export function PhoneAiScreen({ photos, cleanup, uris, onBack, onScan }: Props) 
         <Text style={s.back}>‹ Home</Text>
       </Pressable>
       <Text style={s.title}>Speed test</Text>
-      <Text style={s.body}>Sorts the photos from your last scan, newest first, and shows how long it took. Suggested junk is left out, as in a normal sort. For a battery number, unplug the phone and use 300 photos.</Text>
+      <Text style={s.body}>Sorts the photos from your last scan, newest first, and shows how long it took. This is only a test: it makes no albums and changes nothing in your gallery. Suggested junk is left out, as in a normal sort. For a battery number, unplug the phone and use 300 photos.</Text>
       {!sorter && <Text style={s.body}>The phone model is missing from this build. Install the Android test build.</Text>}
 
       {!photos.length && (

@@ -189,7 +189,10 @@ export default function App() {
     const ids = withoutKept(scan.plan, scan.kept).cuts.map((c) => c.id);
     try {
       const gone = new Set(await removePhotos(ids));
-      if (!gone.size) return;
+      if (!gone.size) {
+        Alert.alert("Nothing was removed", "Your photos are all still in your gallery.");
+        return;
+      }
       const left = withoutPhotos({ ...scan, choice }, gone);
       setChoice(left.choice);
       setScan(left);

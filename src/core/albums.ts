@@ -44,3 +44,15 @@ export function albumPlan(tripName: string, groups: Group[], opts: { skip?: stri
   }
   return out;
 }
+
+/** What to tell the user after making albums. `photos` was counted in the gallery afterwards. */
+export function albumsText(plan: AlbumPlanItem[], albums: number, photos: number): string {
+  const wanted = plan.reduce((sum, a) => sum + a.photoIds.length, 0);
+  const many = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  return [
+    ...(photos < wanted ? [`Only ${photos} of ${wanted} photos could be copied.`] : []),
+    `Your gallery now has ${many(albums, "new album")} with ${many(photos, "photo")}, such as "${plan[0].name}".`,
+    "The photos were copied, so the originals are still where they were.",
+    "Some gallery apps put new albums further down the list. Tap Undo to remove them.",
+  ].join(" ");
+}

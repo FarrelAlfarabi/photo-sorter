@@ -2,12 +2,12 @@ import { useState } from "react";
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { runJob } from "../app/job";
 import { leftOutText, sortTrip, type SortTripResult } from "../app/sortTrip";
-import { albumPlan } from "../core/albums";
+import { albumPlan, albumsText } from "../core/albums";
 import type { CleanupPlan } from "../core/cleanup";
 import { movePhoto, NOT_SURE } from "../core/groups";
 import type { PhotoMeta } from "../core/types";
 import { askNotifications, jobPhone } from "../device/jobPhone";
-import { createAlbums, removeAlbums } from "../device/scan";
+import { createAlbums, removeAlbums, type MadeAlbums } from "../device/scan";
 import { parseGroups } from "../phoneAi/match";
 import type { PhoneSorter } from "../phoneAi/runSort";
 import { Button } from "./Button";
@@ -44,6 +44,8 @@ export function TripScreen(p: Props) {
   const canMove = result?.source === "phone-ai" && !madeAlbums.length;
   const order = result?.source === "phone-ai" ? parseGroups(sortedBy).map((g) => g.name) : [];
   const pickedFrom = result?.groups.find((g) => picked !== null && g.photoIds.includes(picked))?.name;
+
+  const canMakeAlbums = result?.groups.some((g) => g.name !== NOT_SURE) ?? false;
 
   async function run() {
     if (!request.trim()) return;
@@ -87,12 +89,13 @@ export function TripScreen(p: Props) {
       const job = {
         title: "Creating albums",
         doneTitle: "Albums created",
-        doneText: (ids: string[]) => `${ids.length} album${ids.length === 1 ? "" : "s"} made for ${p.title}.`,
+        doneText: (made: MadeAlbums) => (made.ids.length ? `${made.photos} photos are in your gallery, in ${made.ids.length} new album${made.ids.length === 1 ? "" : "s"}.` : null),
         onProgress: (d: number, t: number) => setWorking(`Copying photo ${d} of ${t}`),
       };
-      const ids = await runJob(jobPhone, job, (onProgress) => createAlbums(plan, onProgress));
+      const { ids, photos } = await runJob(jobPhone, job, (onProgress) => createAlbums(plan, onProgress));
+      if (!ids.length) throw new Error("No photo could be copied.");
       setMadeAlbums(ids);
-      Alert.alert("Albums created", `${ids.length} albums made. Your photos were copied, not moved. Tap Undo to remove them.`);
+      Alert.alert("Albums created", albumsText(plan, ids.length, photos));
     } catch {
       Alert.alert("Could not create albums", "Check that the app may change your photo library.");
     } finally {
@@ -146,6 +149,17 @@ export function TripScreen(p: Props) {
             {result.unread > 0 && ` ${result.unread} could not be opened and went to Not sure.`}
           </Text>
           {leftOutText(result.leftOut) !== "" && <Text style={s.small}>{leftOutText(result.leftOut)}</Text>}
+          {madeAlbums.length > 0 ? (
+            <Text style={s.body}>These albums are in your gallery now.</Text>
+          ) : (
+            canMakeAlbums && (
+              <View style={s.card}>
+                <Text style={s.h3}>This is only a preview</Text>
+                <Text style={s.body}>Nothing in your gallery has changed yet. Check the groups, then create the albums.</Text>
+                <Button label="Create these albums" onPress={makeAlbums} />
+              </View>
+            )
+          )}
           {canMove && <Text style={s.small}>Photo in the wrong group? Tap it, then pick the right group. The app learns from it, on this phone only.</Text>}
           {result.groups.map((g) => (
             <View key={g.name} style={{ gap: 12 }}>
@@ -165,7 +179,7 @@ export function TripScreen(p: Props) {
             </View>
           ))}
           {madeAlbums.length > 0 && <Button label="Undo albums" kind="ghost" onPress={undo} />}
-          {madeAlbums.length === 0 && result.groups.some((g) => g.name !== NOT_SURE) && (
+          {madeAlbums.length === 0 && canMakeAlbums && (
             <Button label="Create these albums" onPress={makeAlbums} />
           )}
           <Text style={s.small}>Photos in "Not sure" are left where they are.</Text>

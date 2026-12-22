@@ -1,5 +1,5 @@
-import { albumsText, describe, expect, it } from "vitest";
-import { albumPlan, safeAlbumName, tripTitle } from "./albums";
+import { describe, expect, it } from "vitest";
+import { albumPlan, albumsText, safeAlbumName, tripTitle } from "./albums";
 
 describe("tripTitle", () => {
   it("shows one date for a one-day trip and a range otherwise", () => {
