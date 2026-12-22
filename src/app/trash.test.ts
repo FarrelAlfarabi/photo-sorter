@@ -29,6 +29,6 @@ describe("moveToTrash", () => {
 describe("the user's photos", () => {
   it("are never deleted for good by the app", () => {
     const code = ["App.tsx", ...readdirSync("src/device").map((f) => `src/device/${f}`), "modules/phone-ai/android/src/main/java/app/photosorter/phoneai/PhoneAiModule.kt"];
-    expect(code.filter((f) => /deleteAssets|createDeleteRequest/.test(readFileSync(f, "utf8")))).toEqual([]);
+    expect(code.filter((f) => /deleteAssets|deleteAlbums|createDeleteRequest/.test(readFileSync(f, "utf8")))).toEqual([]);
   });
 });

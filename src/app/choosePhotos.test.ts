@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Choice } from "../core/choice";
+import { whenTaken } from "../device/convert";
 import { daysAround, newestPhotos, photosFor, stillThere, type Find, type Library, type LibraryPhoto } from "./choosePhotos";
 
 const at = (day: number, hour = 12) => new Date(2026, 5, day, hour).getTime();
@@ -98,12 +99,19 @@ describe("daysAround", () => {
 
 describe("stillThere", () => {
   const all = [p("a", at(1)), p("b", at(2)), p("c", at(3)), p("undated", 0)];
+  const saved = (x: LibraryPhoto) => ({ id: x.id, filename: x.filename, ...whenTaken(x) });
   it("gives the photos that are still on the phone", async () => {
-    expect(await stillThere(["a", "gone", "undated"], phone(all).library)).toEqual(new Set(["a", "undated"]));
+    const gone = saved(p("gone", at(1)));
+    expect(await stillThere([saved(all[0]), gone, saved(all[3])], phone(all).library)).toEqual(new Set(["a", "undated"]));
+  });
+  it("is not fooled when Android gave the number of a deleted photo to another one", async () => {
+    const renamed = { ...saved(all[0]), filename: "other.jpg" };
+    const redated = { ...saved(all[1]), takenAt: at(9) };
+    expect(await stillThere([renamed, redated], phone(all).library)).toEqual(new Set());
   });
   it("stops reading the list once it has them all", async () => {
     const { library, handedOut } = phone(all);
-    await stillThere(["c"], library);
+    await stillThere([saved(all[2])], library);
     expect(handedOut.has("a")).toBe(false);
   });
 });

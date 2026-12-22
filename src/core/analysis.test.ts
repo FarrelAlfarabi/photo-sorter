@@ -58,7 +58,7 @@ describe("downsampleGray", () => {
   });
 });
 
-import { analyseGray, crispness } from "./analysis";
+import { analyseGray, crispness, sameDetail } from "./analysis";
 
 /** Repeatable noise, so every run sees the same picture. */
 const noise = (w: number, h: number) => {
@@ -99,6 +99,22 @@ describe("analyseGray", () => {
       hash: dHash(downsampleGray(g, 180, 160, 9, 8)),
       sharpness: laplacianVariance(downsampleGray(g, 180, 160, 90, 80), 90, 80),
       crispness: crispness(g, 180, 160),
+      detail: Uint8Array.from(downsampleGray(g, 180, 160, 90, 80), Math.round),
     });
+  });
+});
+
+describe("sameDetail", () => {
+  const paper = (lines: number[]) => Uint8Array.from({ length: 7200 }, (_, i) => (lines.includes(Math.floor(i / 90)) && i % 90 > 10 && i % 90 < 80 ? 90 : 250));
+  it("is close to 1 for the same picture saved again, even a bit darker", () => {
+    const g = Uint8Array.from(noise(90, 80));
+    expect(sameDetail(g, g.map((x) => Math.round(x * 0.9 + 3)))).toBeGreaterThan(0.999);
+  });
+  it("tells two receipts apart", () => {
+    expect(sameDetail(paper([10, 20, 30, 40]), paper([10, 20, 33, 47]))).toBeLessThan(0.99);
+  });
+  it("is 1 for two equal blank pictures and 0 for different ones", () => {
+    expect(sameDetail(new Uint8Array(7200).fill(9), new Uint8Array(7200).fill(9))).toBe(1);
+    expect(sameDetail(new Uint8Array(7200), Uint8Array.from(noise(90, 80)))).toBe(0);
   });
 });

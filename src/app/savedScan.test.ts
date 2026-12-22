@@ -26,7 +26,7 @@ const scan: SavedScan = {
     bursts: [{ bestId: "a", ids: ["a", "b"] }],
   },
 };
-const all = async (ids: string[]) => new Set(ids);
+const all = async (photos: PhotoMeta[]) => new Set(photos.map((p) => p.id));
 
 describe("the last scan", () => {
   it("is still there after the app was closed", async () => {

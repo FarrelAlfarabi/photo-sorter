@@ -8,7 +8,8 @@ const meta = (id: string, extra: Partial<PhotoMeta> = {}): PhotoMeta => ({
 const A = "0000000000000000";
 const A_NEAR = "0000000000000003"; // 2 bits away
 const FAR = "ffffffffffffffff";
-const an = (hash: string, sharpness = 500, crispness = 0.6): PhotoAnalysis => ({ hash, sharpness, crispness });
+const PICTURE = Uint8Array.from({ length: 7200 }, (_, i) => (i * 37) % 251);
+const an = (hash: string, sharpness = 500, crispness = 0.6): PhotoAnalysis => ({ hash, sharpness, crispness, detail: PICTURE });
 
 describe("buildCleanupPlan", () => {
   it("keeps everything when nothing is wrong", () => {
@@ -33,6 +34,14 @@ describe("buildCleanupPlan", () => {
     const start = performance.now();
     buildCleanupPlan(photos, analysis);
     expect(performance.now() - start).toBeLessThan(1500);
+  });
+
+  it("does not call two receipts duplicates because they are both white with lines", () => {
+    const lines = (shift: number) => Uint8Array.from({ length: 7200 }, (_, i) => ((Math.floor(i / 90) + shift) % 7 < 2 ? 60 : 250));
+    const other = { ...an(A), detail: lines(3) };
+    const photos = [meta("a"), meta("b", { takenAt: 86_400_000 })];
+    expect(buildCleanupPlan(photos, { a: { ...an(A), detail: lines(0) }, b: other }).cuts).toEqual([]);
+    expect(buildCleanupPlan(photos, { a: other, b: other }).cuts).toHaveLength(1);
   });
 
   it("suggests cutting a blurry photo", () => {
