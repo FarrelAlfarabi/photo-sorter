@@ -1,6 +1,7 @@
 import { dayRange, type Choice } from "../core/choice";
 import { collectPhotos, type Page } from "../core/ownAlbums";
-import { newestFirst, whenTaken, type AssetLike } from "../device/convert";
+import { looksLikeScreenshot } from "../core/screenshots";
+import { newestFirst, toPhotoMeta, whenTaken, type AssetLike } from "../device/convert";
 
 export interface LibraryPhoto extends AssetLike {
   albumId?: string;
@@ -31,9 +32,42 @@ export async function newestPhotos<T extends LibraryPhoto>(library: Library<T>, 
   return newestFirst([...byTaken, ...(await collect(library, { sortBy: "modificationTime" }, own, limit))], limit);
 }
 
-/** All the photos the user chose, newest first. Whatever is not in here is never opened, sorted or suggested for removal. */
+/** All the photos the user chose, newest first. Whatever is not in here is never sorted or suggested for removal, and its picture is never opened. */
 export async function photosFor<T extends LibraryPhoto>(choice: Choice, library: Library<T>, own: ReadonlySet<string>): Promise<T[]> {
   return newestFirst(await find(choice, library, own), Infinity);
+}
+
+const localDay = (ms: number) => new Date(ms).toDateString();
+
+/**
+ * One photo from each day on which no chosen photo was taken, nearest days first, to learn where the user normally is.
+ * Only their date and place are read. The pictures stay closed.
+ */
+export async function daysAround<T extends LibraryPhoto>(chosen: number[], library: Library<T>, own: ReadonlySet<string>, limit: number): Promise<T[]> {
+  if (!chosen.length) return [];
+  const times = [...chosen].sort((a, b) => a - b);
+  const [first, last] = [times[0], times[times.length - 1]];
+  const away = (a: T) => Math.max(first - a.creationTime, a.creationTime - last, 0);
+  const days = new Set(times.map(localDay));
+  return (await collect(library, { sortBy: "creationTime" }, own))
+    .filter((a) => a.creationTime > 0 && !looksLikeScreenshot(toPhotoMeta(a, {})))
+    .sort((a, b) => away(a) - away(b))
+    .filter((a) => !days.has(localDay(a.creationTime)) && days.add(localDay(a.creationTime)))
+    .slice(0, limit);
+}
+
+/** Which of these photos were not deleted. Reads the list only, newest first, and stops when it has them all. */
+export async function stillThere(ids: string[], library: Library): Promise<Set<string>> {
+  const missing = new Set(ids);
+  const there = new Set<string>();
+  let after: string | undefined;
+  while (missing.size) {
+    const page = await library.page({ sortBy: "creationTime" }, after);
+    for (const { id } of page.assets) if (missing.delete(id)) there.add(id);
+    if (!page.hasNextPage || !page.assets.length) break;
+    after = page.endCursor;
+  }
+  return there;
 }
 
 async function find<T extends LibraryPhoto>(choice: Choice, library: Library<T>, own: ReadonlySet<string>): Promise<T[]> {

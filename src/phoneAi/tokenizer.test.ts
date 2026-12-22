@@ -8,9 +8,10 @@ describe("tokenize", () => {
     expect(tokenize(text)).toEqual(ids);
   });
 
-  it("cuts very long text to the 77 the model accepts and still ends properly", () => {
+  it("cuts very long text to the 64 the model reads and still ends properly", () => {
     const ids = tokenize("beach ".repeat(200));
-    expect(ids).toHaveLength(77);
-    expect(ids[76]).toBe(49407);
+    expect(ids).toHaveLength(64);
+    expect(ids[62]).toBe(2178);
+    expect(ids[63]).toBe(1);
   });
 });

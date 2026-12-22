@@ -95,11 +95,12 @@ export function HomeScreen(p: Props) {
 
           <View style={s.card}>
             <Text style={s.h2}>Trips ({p.sets.trips.length})</Text>
+            <Text style={s.small}>To learn your usual area, the app also reads the date and place of some photos you did not choose. It never opens those pictures and saves nothing.</Text>
             {p.sets.trips.map((t) => row(t, true))}
             {!p.sets.trips.length && (
               <Text style={s.body}>
                 {p.sets.hasPlaces
-                  ? "No clear trip found. A trip is at least 6 hours and 5 photos, more than 50 km from the places you usually are."
+                  ? "No clear trip found. A trip is at least 6 hours and 5 photos, more than 50 km from your usual area. If these dates are one trip, use \"All of these photos\" above."
                   : "These photos have no place saved, so the app cannot tell which ones are trips. Turn on location in your camera app for new photos. For old ones, choose the dates above."}
               </Text>
             )}

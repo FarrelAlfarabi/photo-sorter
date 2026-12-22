@@ -3,14 +3,16 @@ import { describeWord, READY_GROUPS, toggleGroup } from "./describe";
 import { parseGroups } from "./match";
 
 describe("describeWord", () => {
-  it("looks for several things when one word is too vague for the model", () => {
-    expect(describeWord("City").phrases).toEqual(["city", "downtown", "urban buildings", "traffic in a city"]);
-    expect(describeWord("city").headStart).toBe(0.5);
+  it("looks for several things when one word is not enough for the model", () => {
+    expect(describeWord("City").phrases).toEqual(["city", "a city street", "city buildings", "a skyscraper"]);
     expect(describeWord("museum")).toEqual(describeWord("museums"));
   });
+  it("knows what looks like a selfie but is not", () => {
+    expect(describeWord("selfies").rivals).toContain("a professional portrait");
+  });
   it("uses the word itself when that already works", () => {
-    expect(describeWord("food")).toEqual({ phrases: ["food"], headStart: 0 });
-    expect(describeWord("constructor")).toEqual({ phrases: ["constructor"], headStart: 0 });
+    expect(describeWord("food")).toEqual({ phrases: ["food"], rivals: [] });
+    expect(describeWord("constructor")).toEqual({ phrases: ["constructor"], rivals: [] });
   });
 });
 

@@ -1,9 +1,11 @@
-// Remembers, on this phone, which albums the app made, which suggestions the user unticked and which photos they moved.
+// Remembers, on this phone, the last scan, which albums the app made, which suggestions the user unticked and which photos they moved.
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { createSavedScan } from "../app/savedScan";
 import { addIds, parseIds } from "../core/ownAlbums";
 import { createCorrections } from "../phoneAi/learn";
 
 export const corrections = createCorrections(AsyncStorage);
+export const lastScan = createSavedScan(AsyncStorage);
 
 const OWN_ALBUMS = "ownAlbums.v1";
 const KEPT = "kept.v1";

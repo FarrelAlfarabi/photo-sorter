@@ -19,8 +19,8 @@ export interface KeyValueStorage {
 const KEY = "corrections.v1";
 export const MAX_CORRECTIONS = 300;
 /** Only photos that look this much alike learn from each other. */
-const ALIKE = 0.6;
-/** How hard a look-alike pulls. Set on 166 photos; on 207 others it helped a little and hurt nothing. */
+const ALIKE = 0.7;
+/** How hard a look-alike pulls. */
 const PULL = 4;
 
 /** One name for the same group, however it was typed: "Makanan" and "food" are both "food". */
@@ -32,7 +32,8 @@ export function lift(corrections: Correction[], photo: Vector, group: string): n
   let up = 0;
   let down = 0;
   for (const c of corrections) {
-    if (!c.vector || (c.to !== group && c.from !== group)) continue;
+    // An older version of the app had another model. Its vectors have another length and mean nothing here.
+    if (c.vector?.length !== photo.length || (c.to !== group && c.from !== group)) continue;
     let alike = 0;
     for (let i = 0; i < photo.length; i++) alike += photo[i] * c.vector[i];
     const pull = PULL * Math.max(0, alike - ALIKE);
@@ -42,7 +43,7 @@ export function lift(corrections: Correction[], photo: Vector, group: string): n
   return up - down;
 }
 
-// Vectors are saved as whole numbers from -127 to 127: 2 KB per photo instead of 10.
+// Vectors are saved as whole numbers from -127 to 127: 3 KB per photo instead of 15.
 const pack = (c: Correction) => ({ ...c, vector: c.vector && Array.from(c.vector, (x) => Math.round(x * 127)) });
 const unpack = (c: Correction): Correction => ({ ...c, vector: c.vector && Float32Array.from(c.vector, (x) => x / 127) });
 

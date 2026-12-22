@@ -2,7 +2,10 @@
 
 Small Android module that runs a picture model on the phone. No network use.
 
-- Model: TinyCLIP ViT-8M-16 Text-3M YFCC15M (`wkcn/TinyCLIP-ViT-8M-16-Text-3M-YFCC15M` on Hugging Face, from Microsoft's TinyCLIP work). Licence on the model page: MIT.
-- `assets/phone-ai/image.onnx` (9 MB) and `text.onnx` (15 MB) are that model exported to ONNX with 8 bit weights.
+- Model: SigLIP base patch16 224 by Google (`google/siglip-base-patch16-224` on Hugging Face), exported to ONNX with 8 bit weights by `Xenova/siglip-base-patch16-224`. Licence: Apache 2.0.
+- `assets/phone-ai/image.onnx` (99 MB) and `text.onnx` (111 MB) are not in git. `tools/get-models.sh` downloads one fixed version and checks its fingerprint.
+- `tools/make_words.py` works out the ready made groups up front, so the phone only loads `text.onnx` for words the user types.
+- The models must stay unpacked in the app file (`plugins/keepModelsUnpacked.js`). They are read straight from it, since 100 MB in one piece does not fit in an app's normal memory.
+- `WorkService.kt` shows the progress notification.
 - `assets/phone-ai/people.onnx` (4 MB) is YOLOX-Nano, exported by its makers (Megvii, release 0.1.1rc0). Licence: Apache 2.0. It finds people; the app ignores the other things it can find.
 - Runner: `onnxruntime-android` (MIT).

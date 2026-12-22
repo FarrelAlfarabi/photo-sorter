@@ -14,7 +14,7 @@ function input(extra: Partial<SortTripInput> = {}): SortTripInput {
     photos: [meta("a"), meta("b", 30)],
     cleanup: noCuts,
     uris: { a: "file://a", b: "file://b" },
-    sorter: { sort: vi.fn(async (_r: string, photos: { id: string }[]) => ({ groups: [{ name: "food", photoIds: photos.map((p: { id: string }) => p.id) }], speed })) },
+    sorter: { sort: vi.fn(async (_r: string, photos: { id: string }[]) => ({ groups: [{ name: "food", photoIds: photos.map((p: { id: string }) => p.id) }], copies: [] as string[], speed })) },
     tzOffsetMinutes: 0,
     ...extra,
   };
@@ -45,7 +45,7 @@ describe("sortTrip", () => {
       source: "phone-ai",
       speed,
       unread: 1,
-      leftOut: { duplicate: 0, blurry: 0, screenshot: 0 },
+      leftOut: { duplicate: 0, blurry: 0, screenshot: 0, copy: 0 },
     });
   });
 
@@ -58,6 +58,14 @@ describe("sortTrip", () => {
   it("says so when the model is missing from the build, but 'by day' still works", async () => {
     await expect(sortTrip(input({ sorter: null }))).rejects.toThrow(/missing/i);
     expect((await sortTrip(input({ sorter: null, request: "per hari" }))).groups).toHaveLength(2);
+  });
+
+  it("counts near copies the sorter left out", async () => {
+    const sorter = { sort: async () => ({ groups: [{ name: "food", photoIds: ["a"] }], copies: ["b"], speed }) };
+    const { leftOut } = await sortTrip(input({ sorter }));
+    expect(leftOut.copy).toBe(1);
+    expect(leftOutText(leftOut)).toBe("Left out: 1 near copy. It is still on your phone.");
+    expect(leftOutText({ ...leftOut, copy: 5 })).toBe("Left out: 5 near copies. They are still on your phone.");
   });
 
   describe("photos the clean up suggests removing", () => {
@@ -75,26 +83,26 @@ describe("sortTrip", () => {
     it.each(["by day", "food"])("stay out of every group: %s", async (request) => {
       const out = await sortTrip(input({ request, photos, cleanup }));
       expect(out.groups.flatMap((g) => g.photoIds)).toEqual(["a", "b"]);
-      expect(out.leftOut).toEqual({ duplicate: 1, blurry: 1, screenshot: 1 });
+      expect(out.leftOut).toEqual({ duplicate: 1, blurry: 1, screenshot: 1, copy: 0 });
     });
 
     it("counts only this trip's photos as left out", async () => {
       const out = await sortTrip(input({ request: "by day", photos: [meta("a"), meta("copy")], cleanup }));
-      expect(out.leftOut).toEqual({ duplicate: 1, blurry: 0, screenshot: 0 });
+      expect(out.leftOut).toEqual({ duplicate: 1, blurry: 0, screenshot: 0, copy: 0 });
     });
   });
 });
 
 describe("leftOutText", () => {
   it("says what was left out and that nothing was deleted", () => {
-    expect(leftOutText({ duplicate: 3, blurry: 1, screenshot: 2 })).toBe(
+    expect(leftOutText({ duplicate: 3, blurry: 1, screenshot: 2, copy: 0 })).toBe(
       "Left out: 3 duplicates, 1 blurry photo, 2 screenshots. They are still on your phone.",
     );
   });
   it("skips empty kinds and uses the right word for one", () => {
-    expect(leftOutText({ duplicate: 1, blurry: 0, screenshot: 0 })).toBe("Left out: 1 duplicate. It is still on your phone.");
+    expect(leftOutText({ duplicate: 1, blurry: 0, screenshot: 0, copy: 0 })).toBe("Left out: 1 duplicate. It is still on your phone.");
   });
   it("is empty when nothing was left out", () => {
-    expect(leftOutText({ duplicate: 0, blurry: 0, screenshot: 0 })).toBe("");
+    expect(leftOutText({ duplicate: 0, blurry: 0, screenshot: 0, copy: 0 })).toBe("");
   });
 });

@@ -19,7 +19,7 @@ export interface Placed {
 const CLOSE_MS = 5 * 60_000;
 const CLOSE_KM = 0.2;
 /** The photo itself must nearly fit the group too. */
-const NEARLY = 1.2;
+const NEARLY = 1.4;
 /** Share of the photos around it that must be in that group. */
 const AGREE = 0.6;
 

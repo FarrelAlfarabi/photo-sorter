@@ -8,6 +8,7 @@ Free Android app (Expo / React Native). Scan your camera roll, get trips and cle
 npm install
 npm test
 npm run typecheck
+modules/phone-ai/tools/get-models.sh   # once, 211 MB
 npx expo prebuild -p android && cd android && ./gradlew :app:assembleRelease
 ```
 

@@ -1,8 +1,16 @@
 [
-  { "names": ["city", "cities", "town"], "phrases": ["city", "downtown", "urban buildings", "traffic in a city"], "headStart": 0.5 },
-  { "names": ["nature", "nature scenery"], "phrases": ["nature landscape", "a forest", "a waterfall", "a lake", "mountains"], "headStart": 0.5 },
-  { "names": ["night", "at night", "nights"], "phrases": ["night sky", "street lights at night", "a dark night"] },
+  { "names": ["city", "cities", "town"], "phrases": ["city", "a city street", "city buildings", "a skyscraper"] },
+  { "names": ["nature", "nature scenery"], "phrases": ["nature landscape", "a forest", "a waterfall", "a lake", "mountains"] },
   { "names": ["museum", "museums"], "phrases": ["an exhibit in a museum"] },
-  { "names": ["animal", "animals"], "phrases": ["animals", "a pet", "a wild animal", "a bird"] },
-  { "names": ["hotel room", "hotel rooms", "hotel", "hotels"], "phrases": ["hotel room", "a bed in a hotel room"] }
+  { "names": ["animal", "animals"], "phrases": ["animals", "an animal", "a bird", "a pet"] },
+  { "names": ["hotel room", "hotel rooms", "hotel", "hotels"], "phrases": ["hotel room", "a hotel room", "a bed in a hotel room"] },
+  { "names": ["beach", "beaches"], "phrases": ["beach", "a beach"] },
+  { "names": ["temple", "temples"], "phrases": ["temples", "a temple"] },
+  { "names": ["sunset", "sunsets"], "phrases": ["sunsets", "a sunset"] },
+  { "names": ["flower", "flowers"], "phrases": ["flowers", "a flower"] },
+  {
+    "names": ["selfie", "selfies"],
+    "phrases": ["selfies", "a selfie"],
+    "rivals": ["a portrait of a person", "a portrait of a child", "a family photo", "a professional portrait", "a person posing", "a child", "a couple"]
+  }
 ]

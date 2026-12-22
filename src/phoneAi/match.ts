@@ -1,6 +1,6 @@
 import { NOT_SURE, type Group } from "../core/groups";
-import { describeWord } from "./describe";
 import { groupKey, lift, type Correction } from "./learn";
+import { nearCopies } from "./nearCopies";
 import { askNeighbours, type Moment, type Placed } from "./neighbours";
 import { aboutPeople, MAIN_SHARE, MIN_SHARE, peopleKind } from "./people";
 import { toEnglish } from "./translate";
@@ -16,8 +16,10 @@ export interface WordGroup {
   people?: "with" | "without";
 }
 
-/** How far a group must beat everyday words. Set on 166 photos, then checked on 207 others. Higher means more Not sure. */
-export const SURE_ENOUGH = 1.95;
+/** How far a group must beat everyday words. Set on one half of the test photos, then checked on the other half. Higher means more Not sure. */
+export const SURE_ENOUGH = 2.1;
+/** A rival may fit this much better before the photo leaves the group. */
+const RIVAL_LEAD = 0.5;
 
 const FILLER =
   /^((please\s+)?(sort|group|split|put)(\s+(them|photos|my photos))?\s+(into|by)|(tolong\s+)?(urutkan|kelompokkan|pisahkan|bagi|sortir|atur)(\s+(foto|gambar)(\s+(saya|ku|aku))?)?\s+(ke\s+dalam|ke|menjadi|jadi|berdasarkan))\s+/i;
@@ -44,7 +46,7 @@ function toGroup(name: string): WordGroup {
   return people ? { name, words, people } : { name, words };
 }
 
-export const promptsFor = (word: string): string[] => [word, `a photo of ${word}`];
+export const promptsFor = (word: string): string[] => [word, `this is a photo of ${word}.`];
 
 function unit(v: Vector): Float32Array {
   let sum = 0;
@@ -72,17 +74,27 @@ export interface MatchHelp {
   corrections?: Correction[];
   /** When and where each photo was taken, if known. */
   moments?: Record<string, Moment | undefined>;
+  /** Pictures of screens and papers. They go in no group. */
+  notPhotos?: ReadonlySet<string>;
+  /** Per word: what the model mixes up with it. */
+  rivals?: Record<string, Vector[]>;
   sureEnough?: number;
 }
 
-/** All vectors must have length 1. A null photo is one the phone could not read. */
+export interface Match {
+  groups: Group[];
+  /** Photos that look the same as a better one in their group. They are in no group. */
+  copies: string[];
+}
+
+/** All vectors must have length 1. A word may have several: the best one counts. A null photo is one the phone could not read. */
 export function matchPhotos(
   groups: WordGroup[],
-  words: Record<string, Vector>,
+  words: Record<string, Vector[]>,
   everyday: Vector[],
   photos: Record<string, Vector | null>,
-  { personShare = {}, corrections = [], moments = {}, sureEnough = SURE_ENOUGH }: MatchHelp = {},
-): Group[] {
+  { personShare = {}, corrections = [], moments = {}, notPhotos = new Set(), rivals = {}, sureEnough = SURE_ENOUGH }: MatchHelp = {},
+): Match {
   const keys = groups.map(groupKey);
   const withPeople = groups.findIndex((g) => g.people === "with");
   const withoutPeople = groups.findIndex((g) => g.people === "without");
@@ -92,8 +104,14 @@ export function matchPhotos(
     const usual = everyday.map((e) => dot(photo, e));
     const mean = usual.reduce((a, b) => a + b, 0) / usual.length;
     const spread = Math.sqrt(usual.reduce((a, b) => a + (b - mean) ** 2, 0) / usual.length);
+    const closest = (looks: Vector[]) => Math.max(...looks.map((v) => (dot(photo, v) - mean) / spread));
     return groups.map((g, i) => {
-      const best = Math.max(...g.words.map((w) => (dot(photo, words[w]) - mean) / spread + describeWord(w).headStart));
+      const best = Math.max(
+        ...g.words.map((w) => {
+          const score = closest(words[w]);
+          return score < closest(rivals[w] ?? []) - RIVAL_LEAD ? -Infinity : score;
+        }),
+      );
       return best === -Infinity ? best : best + lift(corrections, photo, keys[i]);
     });
   };
@@ -111,13 +129,31 @@ export function matchPhotos(
   const placed: Placed[] = Object.entries(photos).map(([id, photo]) => {
     const scores = photo ? scoresFor(photo) : groups.map(() => -Infinity);
     const answer = userAnswer(corrections, id, keys);
+    // No moment either, so it says nothing about the photos around it.
+    if (answer === null && notPhotos.has(id)) return { id, group: -1, scores: groups.map(() => -Infinity) };
     if (answer !== null) return { id, group: answer, scores: groups.map(() => -Infinity), moment: moments[id] };
     return { id, group: pick(scores, personShare[id]), scores, moment: moments[id] };
   });
   const final = askNeighbours(placed);
 
-  const named = (index: number, name: string) => ({ name, photoIds: placed.filter((_, i) => final[i] === index).map((p) => p.id) });
-  return [...groups.map((g, i) => named(i, g.name)), named(-1, NOT_SURE)].filter((g) => g.photoIds.length);
+  /** The best fit first. What the user put there by hand always stays. */
+  const copiesIn = (index: number): string[] => {
+    const inGroup = placed.filter((p, i) => final[i] === index);
+    const byHand = new Set(inGroup.filter((p) => userAnswer(corrections, p.id, keys) !== null).map((p) => p.id));
+    const rank = (p: Placed) => (byHand.has(p.id) ? Infinity : p.scores[index]);
+    const looks = inGroup
+      .sort((a, b) => (rank(a) === rank(b) ? 0 : rank(b) - rank(a)))
+      .flatMap(({ id, moment }) => (photos[id] ? [{ id, moment, vector: photos[id] }] : []));
+    return nearCopies(looks).filter((id) => !byHand.has(id));
+  };
+  const copies = groups.flatMap((_, i) => copiesIn(i));
+
+  const hidden = new Set(copies);
+  const named = (index: number, name: string) => ({
+    name,
+    photoIds: placed.filter((p, i) => final[i] === index && !hidden.has(p.id)).map((p) => p.id),
+  });
+  return { groups: [...groups.map((g, i) => named(i, g.name)), named(-1, NOT_SURE)].filter((g) => g.photoIds.length), copies };
 }
 
 /** Where the user put this very photo: a group index, -1 for Not sure, or null when they never said. */
