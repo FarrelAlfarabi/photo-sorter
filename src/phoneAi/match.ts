@@ -1,4 +1,7 @@
 import { NOT_SURE, type Group } from "../core/groups";
+import { describeWord } from "./describe";
+import { groupKey, lift, type Correction } from "./learn";
+import { askNeighbours, type Moment, type Placed } from "./neighbours";
 import { aboutPeople, MAIN_SHARE, MIN_SHARE, peopleKind } from "./people";
 import { toEnglish } from "./translate";
 
@@ -13,8 +16,8 @@ export interface WordGroup {
   people?: "with" | "without";
 }
 
-/** How far a group must beat everyday words. Locked on 166 test photos, then checked on 107 new ones. */
-export const SURE_ENOUGH = 1.75;
+/** How far a group must beat everyday words. Set on 166 photos, then checked on 207 others. Higher means more Not sure. */
+export const SURE_ENOUGH = 1.95;
 
 const FILLER =
   /^((please\s+)?(sort|group|split|put)(\s+(them|photos|my photos))?\s+(into|by)|(tolong\s+)?(urutkan|kelompokkan|pisahkan|bagi|sortir|atur)(\s+(foto|gambar)(\s+(saya|ku|aku))?)?\s+(ke\s+dalam|ke|menjadi|jadi|berdasarkan))\s+/i;
@@ -62,37 +65,42 @@ function dot(a: Vector, b: Vector): number {
   return sum;
 }
 
-/** The best word group for one photo, or -1 when no group clearly beats everyday words. */
-function bestByWords(groups: WordGroup[], words: Record<string, Vector>, everyday: Vector[], photo: Vector, sureEnough: number): number {
-  const scores = groups.map((g) => Math.max(...g.words.map((w) => dot(photo, words[w]))));
-  const best = Math.max(...scores);
-  if (best === -Infinity) return -1;
-  const usual = everyday.map((e) => dot(photo, e));
-  const mean = usual.reduce((a, b) => a + b, 0) / usual.length;
-  const spread = Math.sqrt(usual.reduce((a, b) => a + (b - mean) ** 2, 0) / usual.length);
-  return best - mean >= sureEnough * spread ? scores.indexOf(best) : -1;
+export interface MatchHelp {
+  /** How much of each photo its biggest person covers. No entry means it was not checked. */
+  personShare?: Record<string, number>;
+  /** Photos the user moved before. */
+  corrections?: Correction[];
+  /** When and where each photo was taken, if known. */
+  moments?: Record<string, Moment | undefined>;
+  sureEnough?: number;
 }
 
-/**
- * All vectors must have length 1. A null photo is one the phone could not read.
- * `personShare`: how much of each photo its biggest person covers. No entry means it was not checked.
- */
+/** All vectors must have length 1. A null photo is one the phone could not read. */
 export function matchPhotos(
   groups: WordGroup[],
   words: Record<string, Vector>,
   everyday: Vector[],
   photos: Record<string, Vector | null>,
-  personShare: Record<string, number> = {},
-  sureEnough = SURE_ENOUGH,
+  { personShare = {}, corrections = [], moments = {}, sureEnough = SURE_ENOUGH }: MatchHelp = {},
 ): Group[] {
-  const out: Group[] = groups.map((g) => ({ name: g.name, photoIds: [] }));
-  const unsure: string[] = [];
+  const keys = groups.map(groupKey);
   const withPeople = groups.findIndex((g) => g.people === "with");
   const withoutPeople = groups.findIndex((g) => g.people === "without");
 
-  const pick = (id: string, photo: Vector | null): number => {
-    const byWords = photo ? bestByWords(groups, words, everyday, photo, sureEnough) : -1;
-    const share = personShare[id];
+  /** Score per group, in spreads above everyday words. -Infinity for groups without words. */
+  const scoresFor = (photo: Vector): number[] => {
+    const usual = everyday.map((e) => dot(photo, e));
+    const mean = usual.reduce((a, b) => a + b, 0) / usual.length;
+    const spread = Math.sqrt(usual.reduce((a, b) => a + (b - mean) ** 2, 0) / usual.length);
+    return groups.map((g, i) => {
+      const best = Math.max(...g.words.map((w) => (dot(photo, words[w]) - mean) / spread + describeWord(w).headStart));
+      return best === -Infinity ? best : best + lift(corrections, photo, keys[i]);
+    });
+  };
+
+  const pick = (scores: number[], share: number | undefined): number => {
+    const best = Math.max(...scores);
+    const byWords = best >= sureEnough ? scores.indexOf(best) : -1;
     if (share === undefined) return byWords;
     if (share < MIN_SHARE) return byWords >= 0 ? byWords : withoutPeople;
     const personIsMain = share >= MAIN_SHARE && withPeople >= 0;
@@ -100,11 +108,22 @@ export function matchPhotos(
     return withPeople;
   };
 
-  for (const [id, photo] of Object.entries(photos)) {
-    const i = pick(id, photo);
-    if (i >= 0) out[i].photoIds.push(id);
-    else unsure.push(id);
-  }
-  if (unsure.length) out.push({ name: NOT_SURE, photoIds: unsure });
-  return out.filter((g) => g.photoIds.length);
+  const placed: Placed[] = Object.entries(photos).map(([id, photo]) => {
+    const scores = photo ? scoresFor(photo) : groups.map(() => -Infinity);
+    const answer = userAnswer(corrections, id, keys);
+    if (answer !== null) return { id, group: answer, scores: groups.map(() => -Infinity), moment: moments[id] };
+    return { id, group: pick(scores, personShare[id]), scores, moment: moments[id] };
+  });
+  const final = askNeighbours(placed);
+
+  const named = (index: number, name: string) => ({ name, photoIds: placed.filter((_, i) => final[i] === index).map((p) => p.id) });
+  return [...groups.map((g, i) => named(i, g.name)), named(-1, NOT_SURE)].filter((g) => g.photoIds.length);
+}
+
+/** Where the user put this very photo: a group index, -1 for Not sure, or null when they never said. */
+function userAnswer(corrections: Correction[], photoId: string, keys: string[]): number | null {
+  const mine = corrections.filter((c) => c.photoId === photoId).reverse();
+  const moved = mine.find((c) => c.to !== null && keys.includes(c.to));
+  if (moved) return keys.indexOf(moved.to!);
+  return mine.some((c) => c.to === null && c.from !== null && keys.includes(c.from)) ? -1 : null;
 }

@@ -3,15 +3,16 @@ import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View 
 import { leftOutText, sortTrip, type SortTripResult } from "../app/sortTrip";
 import { albumPlan } from "../core/albums";
 import type { CleanupPlan } from "../core/cleanup";
-import { NOT_SURE } from "../core/groups";
+import { movePhoto, NOT_SURE } from "../core/groups";
 import type { PhotoMeta } from "../core/types";
 import { createAlbums, removeAlbums } from "../device/scan";
+import { parseGroups } from "../phoneAi/match";
 import type { PhoneSorter } from "../phoneAi/runSort";
 import { Button } from "./Button";
+import { GroupButtons } from "./GroupButtons";
+import { GroupCard } from "./GroupCard";
 import { PhotoStrip } from "./PhotoStrip";
 import { s } from "./theme";
-
-const EXAMPLES = ["food, beach, selfies", "people, food, animals", "by day", "makanan, pantai, orang"];
 
 interface Props {
   title: string;
@@ -28,10 +29,19 @@ export function TripScreen(p: Props) {
   const [working, setWorking] = useState<string | null>(null);
   const [result, setResult] = useState<SortTripResult | null>(null);
   const [madeAlbums, setMadeAlbums] = useState<string[]>([]);
+  /** The request that gave the result on screen. The text box may have changed since. */
+  const [sortedBy, setSortedBy] = useState("");
+  const [picked, setPicked] = useState<string | null>(null);
+
+  // Day groups come from the clock, so there is nothing to correct. Albums that exist would not follow a move.
+  const canMove = result?.source === "phone-ai" && !madeAlbums.length;
+  const order = result?.source === "phone-ai" ? parseGroups(sortedBy).map((g) => g.name) : [];
+  const pickedFrom = result?.groups.find((g) => picked !== null && g.photoIds.includes(picked))?.name;
 
   async function run() {
     if (!request.trim()) return;
     setResult(null);
+    setPicked(null);
     setMadeAlbums([]);
     setWorking("Getting ready...");
     try {
@@ -45,6 +55,7 @@ export function TripScreen(p: Props) {
         onProgress: (d, t) => setWorking(`Reading photo ${d} of ${t}`),
       });
       setResult(out);
+      setSortedBy(request);
     } catch (e) {
       Alert.alert("Could not sort", e instanceof Error ? e.message : String(e));
     } finally {
@@ -52,8 +63,16 @@ export function TripScreen(p: Props) {
     }
   }
 
+  async function move(to: string) {
+    if (!result || !picked || !pickedFrom) return;
+    setResult({ ...result, groups: movePhoto(result.groups, picked, to, order) });
+    setPicked(null);
+    await p.sorter?.move(sortedBy, picked, pickedFrom, to);
+  }
+
   async function makeAlbums() {
     if (!result) return;
+    setPicked(null);
     const plan = albumPlan(p.title, result.groups, { skip: [NOT_SURE] });
     try {
       setWorking("Creating albums...");
@@ -91,15 +110,11 @@ export function TripScreen(p: Props) {
           returnKeyType="go"
           onSubmitEditing={() => run()}
         />
-        <View style={s.row}>
-          {EXAMPLES.map((ex) => (
-            <Pressable key={ex} style={s.chip} onPress={() => setRequest(ex)} accessibilityRole="button">
-              <Text style={s.chipText}>{ex}</Text>
-            </Pressable>
-          ))}
-        </View>
+        <Text style={s.small}>Tap groups, or type your own in English or Indonesian.</Text>
+        <GroupButtons request={request} onChange={setRequest} />
+        <Button label="Or sort by day" kind="ghost" onPress={() => setRequest("by day")} />
         <Button label="Sort" onPress={() => run()} disabled={!request.trim() || working !== null} />
-        <Text style={s.small}>English or Indonesian. The first sort reads each photo once, so sorting again is quick.</Text>
+        <Text style={s.small}>The first sort reads each photo once, so sorting again is quick.</Text>
       </View>
 
       {working && (
@@ -116,10 +131,22 @@ export function TripScreen(p: Props) {
             {result.unread > 0 && ` ${result.unread} could not be opened and went to Not sure.`}
           </Text>
           {leftOutText(result.leftOut) !== "" && <Text style={s.small}>{leftOutText(result.leftOut)}</Text>}
+          {canMove && <Text style={s.small}>Photo in the wrong group? Tap it, then pick the right group. The app learns from it, on this phone only.</Text>}
           {result.groups.map((g) => (
-            <View key={g.name} style={s.card}>
-              <Text style={s.h3}>{`${g.name} (${g.photoIds.length})`}</Text>
-              <PhotoStrip ids={g.photoIds} uris={p.uris} max={12} size={64} />
+            <View key={g.name} style={{ gap: 12 }}>
+              <GroupCard group={g} uris={p.uris} picked={picked} onPick={canMove ? (id) => setPicked(id === picked ? null : id) : undefined} />
+              {g.name === pickedFrom && (
+                <View style={s.card}>
+                  <Text style={s.h3}>Move this photo to</Text>
+                  <View style={s.row}>
+                    {[...order, NOT_SURE].filter((name) => name !== g.name).map((name) => (
+                      <Pressable key={name} style={s.chip} onPress={() => move(name)} accessibilityRole="button">
+                        <Text style={s.chipText}>{name}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+              )}
             </View>
           ))}
           {madeAlbums.length > 0 && <Button label="Undo albums" kind="ghost" onPress={undo} />}

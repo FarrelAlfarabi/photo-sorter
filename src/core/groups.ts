@@ -15,3 +15,16 @@ export function builtInSort(request: string, photos: PhotoMeta[], tzOffsetMinute
   if (!BY_DAY.test(request)) return null;
   return groupByDay(photos, tzOffsetMinutes).map((d, i) => ({ name: `Day ${i + 1} (${d.day})`, photoIds: d.photoIds }));
 }
+
+/** The groups after the user moves one photo. `order` is the group names as typed; Not sure always comes last. */
+export function movePhoto(groups: Group[], photoId: string, to: string, order: string[]): Group[] {
+  const place = (name: string) => (order.includes(name) ? order.indexOf(name) : order.length);
+  const all = groups.some((g) => g.name === to) ? groups : [...groups, { name: to, photoIds: [] }];
+  return all
+    .map((g) => {
+      const others = g.photoIds.filter((id) => id !== photoId);
+      return { name: g.name, photoIds: g.name === to ? [...others, photoId] : others };
+    })
+    .filter((g) => g.photoIds.length)
+    .sort((a, b) => place(a.name) - place(b.name));
+}

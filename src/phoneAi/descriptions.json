@@ -1,0 +1,8 @@
+[
+  { "names": ["city", "cities", "town"], "phrases": ["city", "downtown", "urban buildings", "traffic in a city"], "headStart": 0.5 },
+  { "names": ["nature", "nature scenery"], "phrases": ["nature landscape", "a forest", "a waterfall", "a lake", "mountains"], "headStart": 0.5 },
+  { "names": ["night", "at night", "nights"], "phrases": ["night sky", "street lights at night", "a dark night"] },
+  { "names": ["museum", "museums"], "phrases": ["an exhibit in a museum"] },
+  { "names": ["animal", "animals"], "phrases": ["animals", "a pet", "a wild animal", "a bird"] },
+  { "names": ["hotel room", "hotel rooms", "hotel", "hotels"], "phrases": ["hotel room", "a bed in a hotel room"] }
+]

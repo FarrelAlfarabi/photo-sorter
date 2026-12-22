@@ -14,6 +14,9 @@ interface Props {
   onScan(): void;
   onOpenTrip(index: number): void;
   onReviewJunk(): void;
+  /** How many photos the user has moved to another group. */
+  learned: number;
+  onForget(): void;
   onPhoneAi(): void;
 }
 
@@ -50,6 +53,13 @@ export function HomeScreen(p: Props) {
               <Text style={s.small}>{t.photoIds.length} photos · tap to sort</Text>
             </Pressable>
           ))}
+        </View>
+      )}
+      {p.learned > 0 && (
+        <View style={s.card}>
+          <Text style={s.h3}>What the app learned from you</Text>
+          <Text style={s.body}>{`You moved ${p.learned} photo${p.learned === 1 ? "" : "s"} to another group. This is saved on this phone only.`}</Text>
+          <Button label="Forget what it learned" kind="ghost" onPress={p.onForget} />
         </View>
       )}
       <Button label="Speed test" kind="ghost" onPress={p.onPhoneAi} disabled={p.progress !== null} />

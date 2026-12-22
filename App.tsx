@@ -7,6 +7,7 @@ import { toggleKept, withoutKept, type Kept } from "./src/core/review";
 import { groupIntoTrips, type Trip } from "./src/core/trips";
 import type { PhotoMeta } from "./src/core/types";
 import { phoneModel } from "./src/device/phoneModel";
+import { corrections } from "./src/device/storage";
 import { deletePhotos, ensurePermission, scanLibrary } from "./src/device/scan";
 import { createPhoneSorter } from "./src/phoneAi/runSort";
 import { HomeScreen } from "./src/ui/HomeScreen";
@@ -30,11 +31,21 @@ type Route = { name: "home" } | { name: "trip"; index: number } | { name: "revie
 
 export default function App() {
   // One sorter for the whole app, so a photo is read once however often a trip is sorted.
-  const sorter = useMemo(() => (phoneModel ? createPhoneSorter(phoneModel, () => performance.now()) : null), []);
+  const sorter = useMemo(() => (phoneModel ? createPhoneSorter(phoneModel, () => performance.now(), corrections) : null), []);
   const tz = -new Date().getTimezoneOffset();
   const [route, setRoute] = useState<Route>({ name: "home" });
   const [progress, setProgress] = useState<string | null>(null);
   const [scan, setScan] = useState<Scan | null>(null);
+
+  const [learned, setLearned] = useState(0);
+  useEffect(() => {
+    if (route.name === "home") corrections.all().then((c) => setLearned(c.length));
+  }, [route]);
+
+  async function forget() {
+    await corrections.clear();
+    setLearned(0);
+  }
 
   // Android back button returns to the home screen instead of closing the app.
   useEffect(() => {
@@ -110,6 +121,8 @@ export default function App() {
         onScan={runScan}
         onOpenTrip={(index) => setRoute({ name: "trip", index })}
         onReviewJunk={() => setRoute({ name: "review" })}
+        learned={learned}
+        onForget={forget}
         onPhoneAi={() => setRoute({ name: "phone-ai" })}
       />
     );

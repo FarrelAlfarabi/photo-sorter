@@ -28,6 +28,8 @@ export const s = StyleSheet.create({
   buttonGhostText: { color: colors.brand, fontWeight: "600", fontSize: 16 },
   input: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, borderRadius: 10, padding: 12, fontSize: 16, color: colors.ink },
   chip: { backgroundColor: colors.brandSoft, borderRadius: 99, paddingVertical: 6, paddingHorizontal: 12 },
+  chipOn: { backgroundColor: colors.brand },
+  chipOnText: { color: "#fff", fontWeight: "600" },
   chipText: { color: colors.brand, fontWeight: "600" },
   row: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
   back: { color: colors.brand, fontSize: 16, fontWeight: "600" },

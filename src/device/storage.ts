@@ -1,6 +1,9 @@
-// Remembers, on this phone, which albums the app made.
+// Remembers, on this phone, which albums the app made and which photos the user moved.
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { createCorrections } from "../phoneAi/learn";
 import { addAlbums, parseAlbumIds } from "../core/ownAlbums";
+
+export const corrections = createCorrections(AsyncStorage);
 
 const KEY = "ownAlbums.v1";
 

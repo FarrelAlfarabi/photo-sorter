@@ -29,6 +29,7 @@ describe("askNeighbours", () => {
     expect(run([[0, [3, 0], { takenAt: 0 }], [-1, [1.5, 0]], [1, [1.5, 2], { takenAt: MIN }]])).toEqual([0, -1, 1]);
   });
   it("does not pass a guess on to the next photo", () => {
-    expect(run([[0, [3, 0], { takenAt: 0 }], [-1, [1.5, 0], { takenAt: 4 * MIN }], [-1, [1.5, 0], { takenAt: 8 * MIN }]])).toEqual([0, 0, -1]);
+    const sure: [number, number[], Moment] = [0, [3, 0], { takenAt: 0 }];
+    expect(run([sure, sure, [-1, [1.5, 0], { takenAt: 4 * MIN }], [-1, [1.5, 0], { takenAt: 8 * MIN }]])).toEqual([0, 0, 0, -1]);
   });
 });

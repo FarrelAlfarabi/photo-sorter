@@ -1,7 +1,7 @@
 import type { CleanupPlan, CutReason } from "../core/cleanup";
 import { builtInSort, type Group } from "../core/groups";
 import type { PhotoMeta } from "../core/types";
-import type { PhoneSorter } from "../phoneAi/runSort";
+import type { PhonePhoto, PhoneSorter } from "../phoneAi/runSort";
 
 export interface SortTripInput {
   request: string;
@@ -10,7 +10,7 @@ export interface SortTripInput {
   /** Photo id -> file address on the phone. */
   uris: Record<string, string>;
   /** Null when this build has no model inside. */
-  sorter: PhoneSorter | null;
+  sorter: Pick<PhoneSorter, "sort"> | null;
   tzOffsetMinutes: number;
   onProgress?(done: number, total: number): void;
 }
@@ -40,10 +40,17 @@ export async function sortTrip(inp: SortTripInput): Promise<SortTripResult> {
   if (!inp.sorter) throw new Error("The phone model is missing from this build.");
   const { groups, speed } = await inp.sorter.sort(
     inp.request,
-    photos.map((p) => ({ id: p.id, uri: inp.uris[p.id] })),
+    photos.map((p) => toPhonePhoto(p, inp.uris[p.id])),
     inp.onProgress,
   );
   return { groups, source: "phone-ai", unread: speed.failed, leftOut };
+}
+
+/** Shared pictures lose their real date, and Android then gives the date they were saved. So that date is not used. */
+function toPhonePhoto(p: PhotoMeta, uri: string): PhonePhoto {
+  if (p.hasCameraExif === false) return { id: p.id, uri };
+  const place = p.lat !== undefined && p.lon !== undefined ? { lat: p.lat, lon: p.lon } : {};
+  return { id: p.id, uri, moment: { takenAt: p.takenAt, ...place } };
 }
 
 /** One line for the result screen, so photos never vanish without a word. Empty when nothing was left out. */

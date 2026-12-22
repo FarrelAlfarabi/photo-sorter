@@ -88,7 +88,7 @@ describe("matchPhotos", () => {
     ]);
   });
   it("sends a photo to Not sure when everyday words fit as well", () => {
-    expect(matchPhotos(groups, words, everyday, { x: f(0, 0.05, 1) }, {}, 100)).toEqual([{ name: "Not sure", photoIds: ["x"] }]);
+    expect(matchPhotos(groups, words, everyday, { x: f(0, 0.05, 1) }, { sureEnough: 100 })).toEqual([{ name: "Not sure", photoIds: ["x"] }]);
   });
   it("puts unreadable photos in Not sure", () => {
     expect(matchPhotos(groups, words, everyday, { x: null })).toEqual([{ name: "Not sure", photoIds: ["x"] }]);
@@ -102,7 +102,7 @@ describe("matchPhotos", () => {
     const nothing = f(0, 0, 1);
     const w = { ...words, selfies: f(0, 1, 0) };
     const where = (gs: WordGroup[], photo: Float32Array | null, share?: number) =>
-      matchPhotos(gs, w, everyday, { p: photo }, share === undefined ? {} : { p: share })[0].name;
+      matchPhotos(gs, w, everyday, { p: photo }, share === undefined ? {} : { personShare: { p: share } })[0].name;
 
     it("splits photos by whether a person was found", () => {
       expect(where([people, empty], nothing, 0.1)).toBe("people");
@@ -122,10 +122,24 @@ describe("matchPhotos", () => {
       expect(where([people, empty], nothing)).toBe("Not sure");
     });
     it("works when only people groups were typed", () => {
-      expect(matchPhotos([people], {}, [], { p: nothing, q: nothing }, { p: 0.3, q: 0 })).toEqual([
+      expect(matchPhotos([people], {}, [], { p: nothing, q: nothing }, { personShare: { p: 0.3, q: 0 } })).toEqual([
         { name: "people", photoIds: ["p"] },
         { name: "Not sure", photoIds: ["q"] },
       ]);
     });
+  });
+
+  it("gives an unclear photo the group of the photos taken around it", () => {
+    const near = f(0, 0.8, 0.6);
+    const photos = { a: f(0, 1, 0), b: near };
+    const at = (ms: number) => ({ a: { takenAt: 0 }, b: { takenAt: ms } });
+    const strict = { sureEnough: 5 };
+    expect(matchPhotos(groups, words, everyday, photos, { ...strict, moments: at(3600_000) })[1].name).toBe("Not sure");
+    expect(matchPhotos(groups, words, everyday, photos, { ...strict, moments: at(60_000) })).toEqual([{ name: "beach", photoIds: ["a", "b"] }]);
+  });
+  it("lets the user's answer win over everything, and only for the groups it was about", () => {
+    const corrections = [{ photoId: "a", vector: null, from: "beach", to: "food+drinks" }];
+    expect(matchPhotos(groups, words, everyday, { a: f(0, 1, 0) }, { corrections })[0].name).toBe("food and drinks");
+    expect(matchPhotos([groups[1]], words, everyday, { a: f(0, 1, 0) }, { corrections })[0].name).toBe("beach");
   });
 });

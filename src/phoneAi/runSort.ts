@@ -1,5 +1,8 @@
 import type { Group } from "../core/groups";
 import everydayWords from "./everydayWords.json";
+import { describeWord } from "./describe";
+import { createCorrections, groupKey, type Corrections } from "./learn";
+import type { Moment } from "./neighbours";
 import { averageUnit, matchPhotos, parseGroups, promptsFor, type Vector } from "./match";
 import { biggestPerson, type PersonBox } from "./people";
 import type { Battery, SpeedRun } from "./speed";
@@ -18,12 +21,17 @@ export interface PhoneModel {
 export interface PhonePhoto {
   id: string;
   uri: string;
+  /** When and where it was taken. Leave out when not known for sure. */
+  moment?: Moment;
 }
 
 export type PhoneSorter = ReturnType<typeof createPhoneSorter>;
 
+/** Forgets everything when the app closes. */
+const noMemory = (): Corrections => createCorrections({ getItem: async () => null, setItem: async () => undefined });
+
 /** Sorts photos by typed words with nothing leaving the phone. Each photo is read once while the app is open. */
-export function createPhoneSorter(model: PhoneModel, now: () => number) {
+export function createPhoneSorter(model: PhoneModel, now: () => number, corrections: Corrections = noMemory()) {
   const photoVectors = new Map<string, Vector>();
   const personShares = new Map<string, number>();
   const wordVectors = new Map<string, Float32Array>();
@@ -32,9 +40,13 @@ export function createPhoneSorter(model: PhoneModel, now: () => number) {
   async function wordVector(word: string): Promise<Float32Array> {
     const known = wordVectors.get(word);
     if (known) return known;
-    const parts: Vector[] = [];
-    for (const p of promptsFor(word)) parts.push(await model.textVector(tokenize(p)));
-    const v = averageUnit(parts);
+    const looks: Vector[] = [];
+    for (const phrase of describeWord(word).phrases) {
+      const parts: Vector[] = [];
+      for (const p of promptsFor(phrase)) parts.push(await model.textVector(tokenize(p)));
+      looks.push(averageUnit(parts));
+    }
+    const v = averageUnit(looks);
     wordVectors.set(word, v);
     return v;
   }
@@ -81,9 +93,23 @@ export function createPhoneSorter(model: PhoneModel, now: () => number) {
         if (usesPeople && share !== undefined) shares[p.id] = share;
         onProgress?.(i + 1, photos.length);
       }
-      const sorted = matchPhotos(groups, words, everyday, vectors, shares);
+      const sorted = matchPhotos(groups, words, everyday, vectors, {
+        personShare: shares,
+        corrections: await corrections.all(),
+        moments: Object.fromEntries(photos.map((p) => [p.id, p.moment])),
+      });
       const totalMs = now() - start;
       return { groups: sorted, speed: { perPhotoMs, failed, loadMs, wordsMs, totalMs, before, after: await model.battery() } };
+    },
+
+    /** The user moved a photo from one group of this request to another. Group names as shown; anything else is Not sure. */
+    async move(request: string, photoId: string, from: string, to: string): Promise<void> {
+      const groups = parseGroups(request);
+      const key = (name: string) => {
+        const g = groups.find((x) => x.name === name);
+        return g ? groupKey(g) : null;
+      };
+      await corrections.add({ photoId, vector: photoVectors.get(photoId) ?? null, from: key(from), to: key(to) });
     },
   };
 }
