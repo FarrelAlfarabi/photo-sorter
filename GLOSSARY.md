@@ -4,6 +4,7 @@
 - **Burst**: photos of the same shot: copies (hash distance 3 bits or less), or taken within 10 seconds of each other and 12 bits or less. One is the best shot.
 - **Best shot**: the sharpest photo in a burst.
 - **Cut**: a photo the app suggests removing: blurry, screenshot, or duplicate. Always a suggestion, never automatic.
+- **Kept**: a suggested photo the user unticked. It is not deleted, and it goes back into groups and albums.
 - **Hash (dHash)**: a 64-bit fingerprint of a picture's shape. Similar pictures have similar fingerprints.
 - **Sharpness**: Laplacian variance of a small grayscale copy. Very low means there is almost nothing to see. Also picks the best shot.
 - **Crispness**: how much fine detail a photo loses when it is blurred again, 0 to 1. Low means smeared or out of focus.

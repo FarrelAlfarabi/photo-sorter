@@ -4,6 +4,7 @@ import { Alert, BackHandler, View } from "react-native";
 import type { UsageInfo } from "./src/ai/client";
 import { tripTitle } from "./src/core/albums";
 import { buildCleanupPlan, type CleanupPlan } from "./src/core/cleanup";
+import { toggleKept, withoutKept, type Kept } from "./src/core/review";
 import type { Consent } from "./src/core/consent";
 import { groupIntoTrips, type Trip } from "./src/core/trips";
 import type { PhotoMeta } from "./src/core/types";
@@ -23,7 +24,9 @@ interface Scan {
   photos: PhotoMeta[];
   uris: Record<string, string>;
   trips: Trip[];
+  /** All suggestions, also the ones the user unticked. */
   plan: CleanupPlan;
+  kept: Kept;
 }
 
 type Route = { name: "home" } | { name: "trip"; index: number } | { name: "review" } | { name: "settings" } | { name: "phone-ai" };
@@ -62,7 +65,7 @@ export default function App() {
     setProgress("Starting...");
     try {
       const { photos, analysis, uris } = await scanLibrary(SCAN_LIMIT, (d, t) => setProgress(`Looking at photo ${d} of ${t}`));
-      setScan({ photos, uris, trips: groupIntoTrips(photos), plan: buildCleanupPlan(photos, analysis) });
+      setScan({ photos, uris, trips: groupIntoTrips(photos), plan: buildCleanupPlan(photos, analysis), kept: new Set() });
     } finally {
       setProgress(null);
     }
@@ -70,7 +73,7 @@ export default function App() {
 
   async function removeJunk() {
     if (!scan) return;
-    const ok = await deletePhotos(scan.plan.cuts.map((c) => c.id));
+    const ok = await deletePhotos(withoutKept(scan.plan, scan.kept).cuts.map((c) => c.id));
     if (ok) {
       setScan(null);
       setRoute({ name: "home" });
@@ -89,7 +92,7 @@ export default function App() {
         key={trip.start}
         title={tripTitle(trip, tz)}
         photos={scan.photos.filter((p) => ids.has(p.id))}
-        cleanup={scan.plan}
+        cleanup={withoutKept(scan.plan, scan.kept)}
         uris={scan.uris}
         client={client}
         consent={consent}
@@ -101,7 +104,16 @@ export default function App() {
       />
     );
   } else if (route.name === "review" && scan) {
-    screen = <ReviewScreen plan={scan.plan} uris={scan.uris} onBack={() => setRoute({ name: "home" })} onRemove={removeJunk} />;
+    screen = (
+      <ReviewScreen
+        plan={scan.plan}
+        kept={scan.kept}
+        uris={scan.uris}
+        onToggle={(id) => setScan((now) => now && { ...now, kept: toggleKept(now.kept, id) })}
+        onBack={() => setRoute({ name: "home" })}
+        onRemove={removeJunk}
+      />
+    );
   } else if (route.name === "phone-ai") {
     screen = <PhoneAiScreen onBack={() => setRoute({ name: "home" })} />;
   } else if (route.name === "settings") {
