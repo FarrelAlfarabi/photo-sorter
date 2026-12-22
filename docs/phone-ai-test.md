@@ -20,5 +20,8 @@ Goal: find out whether a small model inside the app is fast enough on a real And
 - Words like "screenshots" attract odd photos. The existing screenshot rule is better for that.
 - Photo results are kept in memory, so closing the app reads the photos again.
 
+## Code shrinking is off
+Expo shrinks release builds by default. That removed a class the ads library needs, and the app crashed on opening (`Failed to create an instance of androidx.work.impl.WorkDatabase`). `app.json` turns shrinking off. Before a store release, turn it on again with a keep rule for `androidx.room.RoomDatabase` and retest.
+
 ## Build
 `npx eas build -p android --profile preview`, or locally: `npx expo prebuild -p android` then `cd android && ./gradlew :app:assembleRelease`.
