@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PhotoMeta } from "../core/types";
-import { createSavedScan, type SavedScan } from "./savedScan";
+import { createSavedScan, withoutPhotos, type SavedScan } from "./savedScan";
 
 function disk(limit = Infinity) {
   const data = new Map<string, string>();
@@ -77,5 +77,20 @@ describe("the last scan", () => {
     await createSavedScan(d).save(scan);
     for (const k of d.data.keys()) if (k.includes("v1.")) d.data.set(k, "{oops");
     expect(await createSavedScan(d).load(all)).toBeNull();
+  });
+});
+
+describe("withoutPhotos", () => {
+  it("keeps the scan after photos went to the trash, minus those photos", () => {
+    const left = withoutPhotos(scan, new Set(["b"]));
+    expect(left.photos.map((p) => p.id)).toEqual(["a", "c"]);
+    expect(left.plan.cuts.map((c) => c.id)).toEqual(["c"]);
+    expect(left.plan.bursts).toEqual([]);
+    expect(left.uris).toEqual({ a: "file://a", c: "file://c" });
+    expect(left.choice).toEqual(scan.choice);
+  });
+  it("also drops them from photos picked by hand", () => {
+    const left = withoutPhotos({ ...scan, choice: { kind: "picked", ids: ["a", "b", "c"] } }, new Set(["b", "c"]));
+    expect(left.choice).toEqual({ kind: "picked", ids: ["a"] });
   });
 });
