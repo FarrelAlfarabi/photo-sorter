@@ -46,3 +46,6 @@ yarn-error.*
 supabase/.env
 supabase/.temp/
 !.env.example
+
+# build output of local modules
+modules/*/android/build/

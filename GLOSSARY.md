@@ -14,3 +14,5 @@
 - **Trip pack**: $2.99 purchase, 2,000 photos, no ads.
 - **Not sure**: group for photos the sort could not place or that have no description.
 - **Demo mode**: no server set up; fake labels, nothing uploaded.
+- **Phone model**: the small picture model shipped inside the app (TinyCLIP). Runs on the phone, uploads nothing.
+- **Everyday words**: 60 common things a photo can show. A group must clearly beat them, or the photo goes to Not sure.
