@@ -80,6 +80,12 @@ describe("findTrips", () => {
     expect(findTrips(weekend)).toEqual([]);
   });
 
+  it("learns home from other photos when the chosen days are only the trip, and never puts those photos in it", () => {
+    expect(ids(findTrips(weekend, life))).toEqual([weekend.map((p) => p.id)]);
+    expect(photoSets(weekend, [], 0, life).trips).toHaveLength(1);
+    expect(photoSets(weekend, [], 0, life).all?.photoIds).toHaveLength(6);
+  });
+
   it("does not take a long stay for home and call the days at home a trip", () => {
     const stay = Array.from({ length: 16 }, (_, d) => camera(`stay${d}`, 3 + d, 12, BANDUNG));
     const before = [0, 1, 2].flatMap((d) => [camera(`a${d}`, d, 9, JAKARTA), camera(`b${d}`, d, 18, JAKARTA)]);
