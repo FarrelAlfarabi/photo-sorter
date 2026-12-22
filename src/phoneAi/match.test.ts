@@ -60,7 +60,7 @@ describe("parseGroups with people", () => {
 
 describe("promptsFor", () => {
   it("asks each word two ways, as tested", () => {
-    expect(promptsFor("food")).toEqual(["food", "a photo of food"]);
+    expect(promptsFor("food")).toEqual(["food", "this is a photo of food."]);
   });
 });
 
@@ -78,7 +78,7 @@ describe("matchPhotos", () => {
     { name: "food and drinks", words: ["food", "drinks"] },
     { name: "beach", words: ["beach"] },
   ];
-  const words = { food: f(1, 0, 0), drinks: f(0.6, 0, 0.8), beach: f(0, 1, 0) };
+  const words = { food: [f(1, 0, 0)], drinks: [f(0.6, 0, 0.8)], beach: [f(0, 0, 1), f(0, 1, 0)] };
 
   it("puts each photo in its closest group, in the order typed", () => {
     const out = matchPhotos(groups, words, everyday, { a: f(0, 1, 0), b: f(1, 0, 0) });
@@ -94,13 +94,25 @@ describe("matchPhotos", () => {
     expect(matchPhotos(groups, words, everyday, { x: null })).toEqual([{ name: "Not sure", photoIds: ["x"] }]);
   });
 
+  it("keeps screens and papers out of every group, unless the user put them there", () => {
+    const photos = { a: f(0, 1, 0) };
+    expect(matchPhotos(groups, words, everyday, photos, { notPhotos: new Set(["a"]) })).toEqual([{ name: "Not sure", photoIds: ["a"] }]);
+    const corrections = [{ photoId: "a", vector: null, from: null, to: "beach" }];
+    expect(matchPhotos(groups, words, everyday, photos, { notPhotos: new Set(["a"]), corrections })[0].name).toBe("beach");
+  });
+  it("drops a group for a photo that clearly fits a rival better, such as a portrait for selfies", () => {
+    const rivals = { beach: [f(0, 0.8, 0.6)] };
+    expect(matchPhotos(groups, words, everyday, { a: f(0, 1, 0) }, { rivals })[0].name).toBe("beach");
+    expect(matchPhotos(groups, words, everyday, { a: f(0, 0.8, 0.6) }, { rivals: { beach: [f(0, 0.8, 0.6)] } })[0].name).toBe("Not sure");
+  });
+
   describe("with people groups", () => {
     const beach: WordGroup = { name: "beach", words: ["beach"] };
     const people: WordGroup = { name: "people", words: [], people: "with" };
     const empty: WordGroup = { name: "no people", words: [], people: "without" };
     const selfies: WordGroup = { name: "selfies", words: ["selfies"] };
     const nothing = f(0, 0, 1);
-    const w = { ...words, selfies: f(0, 1, 0) };
+    const w = { ...words, selfies: [f(0, 1, 0)] };
     const where = (gs: WordGroup[], photo: Float32Array | null, share?: number) =>
       matchPhotos(gs, w, everyday, { p: photo }, share === undefined ? {} : { personShare: { p: share } })[0].name;
 
@@ -120,6 +132,9 @@ describe("matchPhotos", () => {
     });
     it("is Not sure when the people check failed", () => {
       expect(where([people, empty], nothing)).toBe("Not sure");
+    });
+    it("keeps a screenshot with a face out of people", () => {
+      expect(matchPhotos([people, empty], w, everyday, { p: nothing }, { personShare: { p: 0.4 }, notPhotos: new Set(["p"]) })[0].name).toBe("Not sure");
     });
     it("works when only people groups were typed", () => {
       expect(matchPhotos([people], {}, [], { p: nothing, q: nothing }, { personShare: { p: 0.3, q: 0 } })).toEqual([

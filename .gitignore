@@ -47,3 +47,7 @@ yarn-error.*
 
 # build output of local modules
 modules/*/android/build/
+
+# SigLIP model, 211 MB: modules/phone-ai/tools/get-models.sh
+modules/phone-ai/android/src/main/assets/phone-ai/image.onnx
+modules/phone-ai/android/src/main/assets/phone-ai/text.onnx

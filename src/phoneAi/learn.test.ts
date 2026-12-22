@@ -21,12 +21,15 @@ describe("groupKey", () => {
 
 describe("lift", () => {
   it("pulls look-alikes towards the new group and away from the old one", () => {
-    expect(lift([toFood], nearX, "food")).toBeCloseTo(4 * 0.3);
-    expect(lift([toFood], nearX, "beach")).toBeCloseTo(-4 * 0.3);
+    expect(lift([toFood], nearX, "food")).toBeCloseTo(4 * 0.2);
+    expect(lift([toFood], nearX, "beach")).toBeCloseTo(-4 * 0.2);
   });
   it("leaves other photos and other groups alone", () => {
     expect(lift([toFood], far, "food")).toBe(0);
     expect(lift([toFood], nearX, "city")).toBe(0);
+  });
+  it("ignores what an older model saw", () => {
+    expect(lift([{ ...toFood, vector: Float32Array.from([1, 0]) }], nearX, "food")).toBe(0);
   });
   it("works without a picture vector", () => {
     expect(lift([{ ...toFood, vector: null }], nearX, "food")).toBe(0);
