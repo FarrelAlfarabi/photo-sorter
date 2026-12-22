@@ -25,6 +25,16 @@ describe("buildCleanupPlan", () => {
     expect(run(true)).toBe(0);
   });
 
+  it("stays quick for thousands of photos, since a date range has no limit", () => {
+    const photos = Array.from({ length: 4000 }, (_, i) => meta(`p${i}`, { takenAt: i * 60_000 }));
+    // Scattered hashes, so nothing matches and every pair has to be compared.
+    const hash = (i: number) => ((BigInt(i + 1) * 0x9e3779b97f4a7c15n) & 0xffffffffffffffffn).toString(16).padStart(16, "0");
+    const analysis = Object.fromEntries(photos.map((p, i) => [p.id, an(hash(i))]));
+    const start = performance.now();
+    buildCleanupPlan(photos, analysis);
+    expect(performance.now() - start).toBeLessThan(1500);
+  });
+
   it("suggests cutting a blurry photo", () => {
     const plan = buildCleanupPlan([meta("a")], { a: an(A, 10) });
     expect(plan.cuts).toEqual([{ id: "a", reason: "blurry" }]);

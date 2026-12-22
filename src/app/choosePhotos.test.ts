@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Choice } from "../core/choice";
-import { photosFor, type Find, type Library, type LibraryPhoto } from "./choosePhotos";
+import { newestPhotos, photosFor, type Find, type Library, type LibraryPhoto } from "./choosePhotos";
 
 const at = (day: number, hour = 12) => new Date(2026, 5, day, hour).getTime();
 const p = (id: string, creationTime: number, extra: Partial<LibraryPhoto> = {}): LibraryPhoto => ({
@@ -28,10 +28,8 @@ function phone(all: LibraryPhoto[]) {
   return { library, handedOut };
 }
 
-const run = async (all: LibraryPhoto[], choice: Choice, limit = 100, own: string[] = []) => {
-  const out = await photosFor(choice, phone(all).library, new Set(own), limit);
-  return { ids: out.photos.map((x) => x.id), more: out.more };
-};
+const run = async (all: LibraryPhoto[], choice: Choice, own: string[] = []) =>
+  (await photosFor(choice, phone(all).library, new Set(own))).map((x) => x.id);
 
 describe("photosFor", () => {
   const all = [
@@ -43,38 +41,40 @@ describe("photosFor", () => {
     p("IMG-20260615-WA0002", 0, { modificationTime: at(25), albumId: "whatsapp" }),
   ];
 
-  it("recent: gives the newest ones, undated photos included", async () => {
-    expect((await run(all, { kind: "recent" }, 3)).ids).toEqual(["new", "IMG-20260615-WA0002", "late"]);
-  });
-
   it("dates: gives only photos from those days, first and last day in full", async () => {
-    const out = await run(all, { kind: "dates", from: "2026-06-01", to: "2026-06-03" });
-    expect(out.ids).toEqual(["late", "IMG-20260602-WA0001", "early"]);
+    expect(await run(all, { kind: "dates", from: "2026-06-01", to: "2026-06-03" })).toEqual(["late", "IMG-20260602-WA0001", "early"]);
   });
 
   it("albums: gives only photos in those albums", async () => {
-    expect((await run(all, { kind: "albums", ids: ["whatsapp"] })).ids).toEqual(["IMG-20260615-WA0002", "IMG-20260602-WA0001"]);
-    expect((await run(all, { kind: "albums", ids: ["whatsapp", "camera"] })).ids).toHaveLength(6);
+    expect(await run(all, { kind: "albums", ids: ["whatsapp"] })).toEqual(["IMG-20260615-WA0002", "IMG-20260602-WA0001"]);
+    expect(await run(all, { kind: "albums", ids: ["whatsapp", "camera"] })).toHaveLength(6);
   });
 
   it("picked: gives only the picked ones, and skips any that were deleted since", async () => {
-    expect((await run(all, { kind: "picked", ids: ["early", "gone", "new"] })).ids).toEqual(["new", "early"]);
+    expect(await run(all, { kind: "picked", ids: ["early", "gone", "new"] })).toEqual(["new", "early"]);
   });
 
   it("an unfinished choice gives nothing, never the whole library", async () => {
-    for (const choice of [{ kind: "dates" }, { kind: "albums", ids: [] }, { kind: "picked", ids: [] }] as Choice[]) {
-      expect((await run(all, choice)).ids).toEqual([]);
+    for (const choice of [{ kind: "albums", ids: [] }, { kind: "picked", ids: [] }] as Choice[]) {
+      expect(await run(all, choice)).toEqual([]);
     }
   });
 
   it("never gives copies from albums the app made", async () => {
     const withCopy = [...all, p("copy", at(2), { albumId: "mine" })];
-    expect((await run(withCopy, { kind: "dates", from: "2026-06-01", to: "2026-06-03" }, 100, ["mine"])).ids).not.toContain("copy");
+    expect(await run(withCopy, { kind: "dates", from: "2026-06-01", to: "2026-06-03" }, ["mine"])).not.toContain("copy");
   });
 
-  it("says when there were more photos than it can scan, except for recent photos", async () => {
-    expect(await run(all, { kind: "albums", ids: ["camera"] }, 2)).toEqual({ ids: ["new", "late"], more: true });
-    expect((await run(all, { kind: "albums", ids: ["camera"] }, 4)).more).toBe(false);
-    expect((await run(all, { kind: "recent" }, 2)).more).toBe(false);
+  it("has no hidden limit", async () => {
+    const many = Array.from({ length: 1201 }, (_, i) => p(`m${i}`, at(2) + i));
+    expect(await run(many, { kind: "dates", from: "2026-06-02", to: "2026-06-02" })).toHaveLength(1201);
+  });
+});
+
+describe("newestPhotos", () => {
+  it("gives the newest ones for the picking screen, undated photos included, without copies the app made", async () => {
+    const all = [p("new", at(20)), p("copy", at(21), { albumId: "mine" }), p("late", at(3)), p("old", at(1)), p("IMG-20260615-WA0002", 0, { modificationTime: at(25) })];
+    const out = await newestPhotos(phone(all).library, new Set(["mine"]), 3);
+    expect(out.map((x) => x.id)).toEqual(["new", "IMG-20260615-WA0002", "late"]);
   });
 });
