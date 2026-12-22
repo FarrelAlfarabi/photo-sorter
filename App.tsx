@@ -11,6 +11,7 @@ import { makeAiClient } from "./src/device/backend";
 import { deletePhotos, ensurePermission, scanLibrary } from "./src/device/scan";
 import { loadConsent } from "./src/device/storage";
 import { HomeScreen } from "./src/ui/HomeScreen";
+import { PhoneAiScreen } from "./src/ui/PhoneAiScreen";
 import { ReviewScreen } from "./src/ui/ReviewScreen";
 import { SettingsScreen } from "./src/ui/SettingsScreen";
 import { TripScreen } from "./src/ui/TripScreen";
@@ -25,7 +26,7 @@ interface Scan {
   plan: CleanupPlan;
 }
 
-type Route = { name: "home" } | { name: "trip"; index: number } | { name: "review" } | { name: "settings" };
+type Route = { name: "home" } | { name: "trip"; index: number } | { name: "review" } | { name: "settings" } | { name: "phone-ai" };
 
 export default function App() {
   const client = useMemo(makeAiClient, []);
@@ -101,6 +102,8 @@ export default function App() {
     );
   } else if (route.name === "review" && scan) {
     screen = <ReviewScreen plan={scan.plan} uris={scan.uris} onBack={() => setRoute({ name: "home" })} onRemove={removeJunk} />;
+  } else if (route.name === "phone-ai") {
+    screen = <PhoneAiScreen onBack={() => setRoute({ name: "home" })} />;
   } else if (route.name === "settings") {
     screen = (
       <SettingsScreen consent={consent} usage={usage} isDemo={client.isDemo} onConsent={setConsent} onBack={() => setRoute({ name: "home" })} />
@@ -118,6 +121,7 @@ export default function App() {
         onScan={runScan}
         onOpenTrip={(index) => setRoute({ name: "trip", index })}
         onReviewJunk={() => setRoute({ name: "review" })}
+        onPhoneAi={() => setRoute({ name: "phone-ai" })}
         onSettings={() => setRoute({ name: "settings" })}
       />
     );

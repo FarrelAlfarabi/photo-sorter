@@ -17,6 +17,7 @@ interface Props {
   onScan(): void;
   onOpenTrip(index: number): void;
   onReviewJunk(): void;
+  onPhoneAi(): void;
   onSettings(): void;
 }
 
@@ -37,6 +38,7 @@ export function HomeScreen(p: Props) {
       </Text>
       {p.isDemo && <Text style={s.small}>Demo mode: AI sorting uses fake labels until the server is set up.</Text>}
       <Button label={p.progress ?? (p.trips ? "Scan again" : "Scan my photos")} onPress={p.onScan} disabled={p.progress !== null} />
+      <Button label="Phone AI test" kind="ghost" onPress={p.onPhoneAi} disabled={p.progress !== null} />
 
       {p.plan && (
         <View style={s.card}>
