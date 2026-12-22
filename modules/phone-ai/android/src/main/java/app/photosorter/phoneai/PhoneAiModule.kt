@@ -81,7 +81,9 @@ class PhoneAiModule : Module() {
       // More threads than fast cores makes phones slower and hotter.
       setIntraOpNumThreads(min(4, max(1, Runtime.getRuntime().availableProcessors() / 2)))
     }
-    return options.use { OrtEnvironment.getEnvironment().createSession(bytes, it) }
+    val env = OrtEnvironment.getEnvironment()
+    env.setTelemetry(false) // The library can report usage to its maker. This app sends nothing.
+    return options.use { env.createSession(bytes, it) }
   }
 
   private fun run(session: OrtSession, inputName: String, tensor: OnnxTensor): List<Float> =
