@@ -1,4 +1,4 @@
-import type { Group } from "./localSort";
+import type { Group } from "./groups";
 import type { Trip } from "./trips";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

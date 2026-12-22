@@ -1,6 +1,7 @@
-import type { Group } from "../core/localSort";
+import type { Group } from "../core/groups";
 import everydayWords from "./everydayWords.json";
 import { averageUnit, matchPhotos, parseGroups, promptsFor, type Vector } from "./match";
+import { biggestPerson, type PersonBox } from "./people";
 import type { Battery, SpeedRun } from "./speed";
 import { tokenize } from "./tokenizer";
 
@@ -9,6 +10,8 @@ export interface PhoneModel {
   load(): Promise<void>;
   imageVector(uri: string): Promise<Vector>;
   textVector(tokenIds: number[]): Promise<Vector>;
+  /** Every possible person in the photo. */
+  personBoxes(uri: string): Promise<PersonBox[]>;
   battery(): Promise<Battery>;
 }
 
@@ -17,9 +20,12 @@ export interface PhonePhoto {
   uri: string;
 }
 
+export type PhoneSorter = ReturnType<typeof createPhoneSorter>;
+
 /** Sorts photos by typed words with nothing leaving the phone. Each photo is read once while the app is open. */
 export function createPhoneSorter(model: PhoneModel, now: () => number) {
   const photoVectors = new Map<string, Vector>();
+  const personShares = new Map<string, number>();
   const wordVectors = new Map<string, Float32Array>();
   let loaded = false;
 
@@ -45,29 +51,37 @@ export function createPhoneSorter(model: PhoneModel, now: () => number) {
       const loadMs = now() - start;
 
       const wordsStart = now();
+      const usesWords = groups.some((g) => g.words.length);
+      const usesPeople = groups.some((g) => g.people);
       const words: Record<string, Vector> = {};
       for (const w of groups.flatMap((g) => g.words)) words[w] = await wordVector(w);
       const everyday: Vector[] = [];
-      for (const w of everydayWords) everyday.push(await wordVector(w));
+      if (usesWords) for (const w of everydayWords) everyday.push(await wordVector(w));
       const wordsMs = now() - wordsStart;
 
       const perPhotoMs: number[] = [];
       let failed = 0;
       const vectors: Record<string, Vector | null> = {};
+      const shares: Record<string, number> = {};
       for (const [i, p] of photos.entries()) {
-        if (!photoVectors.has(p.id)) {
+        const needsVector = usesWords && !photoVectors.has(p.id);
+        const needsPeople = usesPeople && !personShares.has(p.id);
+        if (needsVector || needsPeople) {
           const t = now();
           try {
-            photoVectors.set(p.id, averageUnit([await model.imageVector(p.uri)]));
+            if (needsVector) photoVectors.set(p.id, averageUnit([await model.imageVector(p.uri)]));
+            if (needsPeople) personShares.set(p.id, biggestPerson(await model.personBoxes(p.uri)));
             perPhotoMs.push(now() - t);
           } catch {
             failed++; // Shown to the user as Not sure and counted in the report.
           }
         }
         vectors[p.id] = photoVectors.get(p.id) ?? null;
+        const share = personShares.get(p.id);
+        if (usesPeople && share !== undefined) shares[p.id] = share;
         onProgress?.(i + 1, photos.length);
       }
-      const sorted = matchPhotos(groups, words, everyday, vectors);
+      const sorted = matchPhotos(groups, words, everyday, vectors, shares);
       const totalMs = now() - start;
       return { groups: sorted, speed: { perPhotoMs, failed, loadMs, wordsMs, totalMs, before, after: await model.battery() } };
     },

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Pressable, ScrollView, Share, Text, TextInput, View } from "react-native";
-import type { Group } from "../core/localSort";
+import type { Group } from "../core/groups";
 import { latestPhotos, phoneModel } from "../device/phoneModel";
 import { ensurePermission } from "../device/scan";
 import { createPhoneSorter } from "../phoneAi/runSort";
@@ -10,7 +10,7 @@ import { PhotoStrip } from "./PhotoStrip";
 import { s } from "./theme";
 
 const COUNTS = [20, 100, 300];
-const EXAMPLES = ["food, beach, selfies", "food and drinks, mountains, city, animals", "flowers, sunsets, boats"];
+const EXAMPLES = ["food, beach, selfies", "food and drinks, mountains, city, animals", "orang, makanan, pantai"];
 
 /** Test screen: sorts recent photos with the model inside the app and shows how long it took. */
 export function PhoneAiScreen({ onBack }: { onBack(): void }) {
@@ -45,12 +45,12 @@ export function PhoneAiScreen({ onBack }: { onBack(): void }) {
       <Pressable onPress={onBack} accessibilityRole="button">
         <Text style={s.back}>‹ Home</Text>
       </Pressable>
-      <Text style={s.title}>Phone AI test</Text>
-      <Text style={s.body}>Sorts your latest photos with AI inside this app. Photos stay on this phone. For a battery number, unplug the phone first.</Text>
+      <Text style={s.title}>Speed test</Text>
+      <Text style={s.body}>Sorts your latest photos and shows how long it took. For a battery number, unplug the phone first.</Text>
       {!sorter && <Text style={s.body}>The phone model is missing from this build. Install the Android test build.</Text>}
 
       <View style={s.card}>
-        <Text style={s.h3}>Groups, in English</Text>
+        <Text style={s.h3}>Groups, in English or Indonesian</Text>
         <TextInput style={s.input} value={request} onChangeText={setRequest} placeholder="food, beach, selfies" maxLength={300} />
         <View style={s.row}>
           {EXAMPLES.map((ex) => (

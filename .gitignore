@@ -43,8 +43,6 @@ yarn-error.*
 # secrets: never commit
 .env
 .env.*
-supabase/.env
-supabase/.temp/
 !.env.example
 
 # build output of local modules

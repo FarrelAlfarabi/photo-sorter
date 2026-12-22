@@ -1,4 +1,4 @@
-import type { Group } from "../core/localSort";
+import type { Group } from "../core/groups";
 
 export interface Battery {
   percent: number;

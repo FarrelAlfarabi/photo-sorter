@@ -1,46 +1,35 @@
 import { useState } from "react";
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import { AiLimitError, AiRateLimitError, type AiClient } from "../ai/client";
 import { leftOutText, sortTrip, type SortTripResult } from "../app/sortTrip";
 import { albumPlan } from "../core/albums";
 import type { CleanupPlan } from "../core/cleanup";
-import { CONSENT_VERSION, type Consent } from "../core/consent";
-import { NOT_SURE } from "../core/localSort";
+import { NOT_SURE } from "../core/groups";
 import type { PhotoMeta } from "../core/types";
-import { AdBanner } from "../device/AdBanner";
-import { createAlbums, makePreview, removeAlbums } from "../device/scan";
-import { descriptionCache, saveConsent } from "../device/storage";
+import { createAlbums, removeAlbums } from "../device/scan";
+import type { PhoneSorter } from "../phoneAi/runSort";
 import { Button } from "./Button";
-import { ConsentCard } from "./ConsentCard";
 import { PhotoStrip } from "./PhotoStrip";
 import { s } from "./theme";
 
-const EXAMPLES = ["Food, views, selfies", "By day", "People, places, food", "Outfits, buildings, nature"];
+const EXAMPLES = ["food, beach, selfies", "people, food, animals", "by day", "makanan, pantai, orang"];
 
 interface Props {
   title: string;
   photos: PhotoMeta[];
   cleanup: CleanupPlan;
   uris: Record<string, string>;
-  client: AiClient;
-  consent: Consent | null;
-  adsOff: boolean;
+  sorter: PhoneSorter | null;
   tz: number;
-  onConsent(c: Consent): void;
-  onUsageChanged(): void;
   onBack(): void;
 }
-
-type Done = Extract<SortTripResult, { kind: "done" }>;
 
 export function TripScreen(p: Props) {
   const [request, setRequest] = useState("");
   const [working, setWorking] = useState<string | null>(null);
-  const [askConsent, setAskConsent] = useState<number | null>(null);
-  const [result, setResult] = useState<Done | null>(null);
+  const [result, setResult] = useState<SortTripResult | null>(null);
   const [madeAlbums, setMadeAlbums] = useState<string[]>([]);
 
-  async function run(consent: Consent | null = p.consent) {
+  async function run() {
     if (!request.trim()) return;
     setResult(null);
     setMadeAlbums([]);
@@ -50,38 +39,22 @@ export function TripScreen(p: Props) {
         request,
         photos: p.photos,
         cleanup: p.cleanup,
-        cache: descriptionCache,
-        client: p.client,
-        loadPreview: makePreview,
-        consent,
+        uris: p.uris,
+        sorter: p.sorter,
         tzOffsetMinutes: p.tz,
-        onProgress: (d, t) => setWorking(`Describing photo ${d} of ${t}...`),
+        onProgress: (d, t) => setWorking(`Reading photo ${d} of ${t}`),
       });
-      if (out.kind === "needs-consent") setAskConsent(out.toDescribe);
-      else {
-        setResult(out);
-        if (out.newlyDescribed) p.onUsageChanged();
-      }
+      setResult(out);
     } catch (e) {
-      if (e instanceof AiLimitError) Alert.alert("Out of AI photos", "You have used this month's free AI photos. A trip pack adds 2,000 more.");
-      else if (e instanceof AiRateLimitError) Alert.alert("Slow down", e.message);
-      else Alert.alert("Could not sort", "Check your connection and try again. Sorting by day still works offline.");
+      Alert.alert("Could not sort", e instanceof Error ? e.message : String(e));
     } finally {
       setWorking(null);
     }
   }
 
-  async function agree() {
-    const c = { version: CONSENT_VERSION, agreed: true };
-    await saveConsent(c);
-    p.onConsent(c);
-    setAskConsent(null);
-    await run(c);
-  }
-
   async function makeAlbums() {
     if (!result) return;
-    const plan = albumPlan(p.title, result.groups, { skip: [NOT_SURE, "Other"] });
+    const plan = albumPlan(p.title, result.groups, { skip: [NOT_SURE] });
     try {
       setWorking("Creating albums...");
       const ids = await createAlbums(plan);
@@ -126,27 +99,21 @@ export function TripScreen(p: Props) {
           ))}
         </View>
         <Button label="Sort" onPress={() => run()} disabled={!request.trim() || working !== null} />
-        <Text style={s.small}>Re-sorting is free: each photo is only described once. Blurry shots and duplicates are never sent.</Text>
+        <Text style={s.small}>English or Indonesian. The first sort reads each photo once, so sorting again is quick.</Text>
       </View>
 
-      {askConsent !== null && <ConsentCard count={askConsent} onAgree={agree} onDecline={() => setAskConsent(null)} />}
-
       {working && (
-        // The photo grid is hidden while working, so an ad is allowed here.
         <View style={s.card}>
           <ActivityIndicator />
           <Text style={[s.body, { textAlign: "center" }]}>{working}</Text>
-          <AdBanner screen="working" adsOff={p.adsOff} />
         </View>
       )}
 
       {result && !working && (
         <View style={{ gap: 12 }}>
           <Text style={s.small}>
-            {result.source === "built-in" && "Sorted on your phone."}
-            {result.source === "ai" && `Sorted by AI from saved descriptions.${p.client.isDemo ? " (Demo labels)" : ""}`}
-            {result.source === "offline" && "AI was unavailable, so this used the simple offline sort."}
-            {result.hitLimit && ` ${result.notDescribed} photos were not described because your AI photos ran out.`}
+            {result.source === "time" ? "Sorted by the time each photo was taken." : "Sorted by the AI on this phone."}
+            {result.unread > 0 && ` ${result.unread} could not be opened and went to Not sure.`}
           </Text>
           {leftOutText(result.leftOut) !== "" && <Text style={s.small}>{leftOutText(result.leftOut)}</Text>}
           {result.groups.map((g) => (
@@ -155,12 +122,11 @@ export function TripScreen(p: Props) {
               <PhotoStrip ids={g.photoIds} uris={p.uris} max={12} size={64} />
             </View>
           ))}
-          {madeAlbums.length ? (
-            <Button label="Undo albums" kind="ghost" onPress={undo} />
-          ) : (
+          {madeAlbums.length > 0 && <Button label="Undo albums" kind="ghost" onPress={undo} />}
+          {madeAlbums.length === 0 && result.groups.some((g) => g.name !== NOT_SURE) && (
             <Button label="Create these albums" onPress={makeAlbums} />
           )}
-          <Text style={s.small}>Photos in "Not sure" or "Other" are left where they are.</Text>
+          <Text style={s.small}>Photos in "Not sure" are left where they are.</Text>
         </View>
       )}
     </ScrollView>

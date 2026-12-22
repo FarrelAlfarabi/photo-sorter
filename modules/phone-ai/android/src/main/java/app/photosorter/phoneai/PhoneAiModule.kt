@@ -20,11 +20,18 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 private const val SIDE = 224
+
+/** The person finder looks at the whole photo, fitted into a square of this size. */
+private const val PEOPLE_SIDE = 416
+private const val PADDING = 114f
+private const val PERSON = 5 // Each row: x, y, width, height, "is there anything", then one score per kind. Person is first.
+private const val LOW_SCORE = 0.2f
 private val MEAN = floatArrayOf(0.48145466f, 0.4578275f, 0.40821073f)
 private val STD = floatArrayOf(0.26862954f, 0.26130258f, 0.27577711f)
 
@@ -35,6 +42,7 @@ class PhoneAiModule : Module() {
 
   private var imageModel: OrtSession? = null
   private var textModel: OrtSession? = null
+  private var peopleModel: OrtSession? = null
 
   override fun definition() = ModuleDefinition {
     Name("PhoneAi")
@@ -65,13 +73,35 @@ class PhoneAiModule : Module() {
       OnnxTensor.createTensor(env, LongBuffer.wrap(data), longArrayOf(1, ids.size.toLong())).use { run(session, "input_ids", it) }
     }
 
+    // Every possible person as [score, share of the photo]. The app decides what counts (src/phoneAi/people.ts).
+    AsyncFunction("personBoxes") { uri: String ->
+      val session = peopleModel ?: open("people.onnx").also { peopleModel = it }
+      val photo = loadWhole(Uri.parse(uri))
+      val width = photo.width
+      val height = photo.height
+      val input = try {
+        toPeopleInput(photo)
+      } finally {
+        photo.recycle()
+      }
+      val side = PEOPLE_SIDE.toLong()
+      OnnxTensor.createTensor(OrtEnvironment.getEnvironment(), FloatBuffer.wrap(input), longArrayOf(1, 3, side, side)).use { tensor ->
+        session.run(mapOf("images" to tensor)).use { result ->
+          @Suppress("UNCHECKED_CAST")
+          findPeople((result[0].value as Array<Array<FloatArray>>)[0], width, height)
+        }
+      }
+    }
+
     AsyncFunction("battery") { readBattery() }
 
     OnDestroy {
       imageModel?.close()
       textModel?.close()
+      peopleModel?.close()
       imageModel = null
       textModel = null
+      peopleModel = null
     }
   }
 
@@ -109,15 +139,35 @@ class PhoneAiModule : Module() {
   }
 
   private fun loadSquareOldPhones(uri: Uri): Bitmap {
+    val rough = loadRough(uri, SIDE)
+    val (w, h) = coverSize(rough.width, rough.height)
+    val scaled = Bitmap.createScaledBitmap(rough, w, h, true)
+    return Bitmap.createBitmap(scaled, (w - SIDE) / 2, (h - SIDE) / 2, SIDE, SIDE)
+  }
+
+  /** The whole photo, turned the right way up, with its long side at PEOPLE_SIDE. */
+  private fun loadWhole(uri: Uri): Bitmap {
+    if (Build.VERSION.SDK_INT >= 28) {
+      return ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+        val (w, h) = fitSize(info.size.width, info.size.height)
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        decoder.setTargetSize(w, h)
+      }
+    }
+    val rough = loadRough(uri, PEOPLE_SIDE)
+    val (w, h) = fitSize(rough.width, rough.height)
+    return Bitmap.createScaledBitmap(rough, w, h, true)
+  }
+
+  /** For Android 8 and older: a photo turned the right way up, shrunk while reading but no smaller than `side`. */
+  private fun loadRough(uri: Uri, side: Int): Bitmap {
     fun stream() = context.contentResolver.openInputStream(uri) ?: throw IllegalArgumentException("Cannot open photo")
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     stream().use { BitmapFactory.decodeStream(it, null, bounds) }
     val options = BitmapFactory.Options().apply {
-      inSampleSize = max(1, Integer.highestOneBit(max(1, min(bounds.outWidth, bounds.outHeight) / SIDE)))
+      inSampleSize = max(1, Integer.highestOneBit(max(1, min(bounds.outWidth, bounds.outHeight) / side)))
     }
     val rough = stream().use { BitmapFactory.decodeStream(it, null, options) } ?: throw IllegalArgumentException("Cannot read photo")
-    val (w, h) = coverSize(rough.width, rough.height)
-    val scaled = Bitmap.createScaledBitmap(rough, w, h, true)
     val degrees = stream().use {
       when (ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
         ExifInterface.ORIENTATION_ROTATE_90 -> 90f
@@ -126,7 +176,49 @@ class PhoneAiModule : Module() {
         else -> 0f
       }
     }
-    return Bitmap.createBitmap(scaled, (w - SIDE) / 2, (h - SIDE) / 2, SIDE, SIDE, Matrix().apply { postRotate(degrees) }, true)
+    if (degrees == 0f) return rough
+    return Bitmap.createBitmap(rough, 0, 0, rough.width, rough.height, Matrix().apply { postRotate(degrees) }, true)
+  }
+
+  private fun fitSize(width: Int, height: Int): Pair<Int, Int> {
+    val scale = PEOPLE_SIDE.toFloat() / max(width, height)
+    return (width * scale).toInt().coerceIn(1, PEOPLE_SIDE) to (height * scale).toInt().coerceIn(1, PEOPLE_SIDE)
+  }
+
+  /** Blue, green, red planes with values 0 to 255. The photo sits top left; the rest is grey. */
+  private fun toPeopleInput(photo: Bitmap): FloatArray {
+    val pixels = IntArray(photo.width * photo.height)
+    photo.getPixels(pixels, 0, photo.width, 0, 0, photo.width, photo.height)
+    val plane = PEOPLE_SIDE * PEOPLE_SIDE
+    val out = FloatArray(3 * plane) { PADDING }
+    for (y in 0 until photo.height) {
+      for (x in 0 until photo.width) {
+        val p = pixels[y * photo.width + x]
+        val i = y * PEOPLE_SIDE + x
+        out[i] = (p and 255).toFloat()
+        out[plane + i] = ((p shr 8) and 255).toFloat()
+        out[2 * plane + i] = ((p shr 16) and 255).toFloat()
+      }
+    }
+    return out
+  }
+
+  /** Rows come for grids of 8, then 16, then 32 pixel cells. Width and height are stored as logs of cells. */
+  private fun findPeople(rows: Array<FloatArray>, width: Int, height: Int): List<List<Double>> {
+    val found = mutableListOf<List<Double>>()
+    var row = 0
+    for (cell in intArrayOf(8, 16, 32)) {
+      val count = (PEOPLE_SIDE / cell) * (PEOPLE_SIDE / cell)
+      repeat(count) {
+        val r = rows[row++]
+        val score = r[4] * r[PERSON]
+        if (score > LOW_SCORE) {
+          val area = exp(r[2].toDouble()) * cell * exp(r[3].toDouble()) * cell
+          found.add(listOf(score.toDouble(), min(1.0, area / (width.toDouble() * height))))
+        }
+      }
+    }
+    return found
   }
 
   /** Smallest size that covers the square without stretching. */

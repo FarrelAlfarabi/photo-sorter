@@ -1,11 +1,13 @@
 // Talks to the phone (photo library, image shrinking). Not unit tested: it needs a real device.
-// All the decisions live in src/core and src/app, which are tested.
+// All the decisions live in src/core, src/app and src/phoneAi, which are tested.
 import * as MediaLibrary from "expo-media-library/legacy";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import jpeg from "jpeg-js";
 import { analyseGray } from "../core/analysis";
+import { collectPhotos } from "../core/ownAlbums";
 import type { PhotoAnalysis, PhotoMeta } from "../core/types";
 import { base64ToBytes, rgbaToGray, toPhotoMeta } from "./convert";
+import { loadOwnAlbums, rememberAlbum } from "./storage";
 
 const W = 180;
 const H = 160;
@@ -22,19 +24,27 @@ export async function ensurePermission(): Promise<boolean> {
   return res.granted;
 }
 
+/** The newest photos, without the copies in albums this app made. */
+export async function latestAssets(limit: number): Promise<MediaLibrary.Asset[]> {
+  const readPage = (after?: string) =>
+    MediaLibrary.getAssetsAsync({
+      first: Math.min(limit, 500),
+      after,
+      mediaType: "photo",
+      sortBy: [[MediaLibrary.SortBy.creationTime, false]],
+    });
+  return collectPhotos(readPage, limit, new Set(await loadOwnAlbums()));
+}
+
 /** Reads the most recent `limit` photos and works out time, place, hash and sharpness for each. */
 export async function scanLibrary(limit: number, onProgress: (done: number, total: number) => void): Promise<ScanResult> {
-  const page = await MediaLibrary.getAssetsAsync({
-    first: limit,
-    mediaType: "photo",
-    sortBy: [[MediaLibrary.SortBy.creationTime, false]],
-  });
+  const assets = await latestAssets(limit);
   const photos: PhotoMeta[] = [];
   const analysis: Record<string, PhotoAnalysis> = {};
   const uris: Record<string, string> = {};
 
   let done = 0;
-  for (const asset of page.assets) {
+  for (const asset of assets) {
     const info = await MediaLibrary.getAssetInfoAsync(asset);
     photos.push(toPhotoMeta(asset, info));
     uris[asset.id] = asset.uri;
@@ -50,21 +60,9 @@ export async function scanLibrary(limit: number, onProgress: (done: number, tota
     } catch {
       // Leave this photo without analysis: it is never flagged as blurry or duplicate.
     }
-    onProgress(++done, page.assets.length);
+    onProgress(++done, assets.length);
   }
   return { photos, analysis, uris };
-}
-
-/** The small copy that goes to the AI: 512px wide JPEG. Re-encoding drops all EXIF, including GPS. */
-export async function makePreview(id: string): Promise<{ id: string; base64: string; mimeType: string }> {
-  const info = await MediaLibrary.getAssetInfoAsync(id);
-  const out = await manipulateAsync(info.localUri ?? info.uri, [{ resize: { width: 512 } }], {
-    format: SaveFormat.JPEG,
-    base64: true,
-    compress: 0.6,
-  });
-  if (!out.base64) throw new Error("Could not make preview");
-  return { id, base64: out.base64, mimeType: "image/jpeg" };
 }
 
 /** Creates one album per item, copying (never moving) photos. Returns album ids so the user can undo. */
@@ -74,6 +72,7 @@ export async function createAlbums(items: { name: string; photoIds: string[] }[]
     const [first, ...rest] = item.photoIds;
     if (!first) continue;
     const album = await MediaLibrary.createAlbumAsync(item.name, first, true);
+    await rememberAlbum(album.id);
     if (rest.length) await MediaLibrary.addAssetsToAlbumAsync(rest, album, true);
     ids.push(album.id);
   }

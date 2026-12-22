@@ -14,7 +14,7 @@ function input(extra: Partial<SortTripInput> = {}): SortTripInput {
     photos: [meta("a"), meta("b", 30)],
     cleanup: noCuts,
     uris: { a: "file://a", b: "file://b" },
-    sorter: { sort: vi.fn(async (_r, photos) => ({ groups: [{ name: "food", photoIds: photos.map((p) => p.id) }], speed })) },
+    sorter: { sort: vi.fn(async (_r: string, photos: { id: string }[]) => ({ groups: [{ name: "food", photoIds: photos.map((p: { id: string }) => p.id) }], speed })) },
     tzOffsetMinutes: 0,
     ...extra,
   };

@@ -1,20 +1,17 @@
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useState } from "react";
 import { Alert, BackHandler, View } from "react-native";
-import type { UsageInfo } from "./src/ai/client";
 import { tripTitle } from "./src/core/albums";
 import { buildCleanupPlan, type CleanupPlan } from "./src/core/cleanup";
 import { toggleKept, withoutKept, type Kept } from "./src/core/review";
-import type { Consent } from "./src/core/consent";
 import { groupIntoTrips, type Trip } from "./src/core/trips";
 import type { PhotoMeta } from "./src/core/types";
-import { makeAiClient } from "./src/device/backend";
+import { phoneModel } from "./src/device/phoneModel";
 import { deletePhotos, ensurePermission, scanLibrary } from "./src/device/scan";
-import { loadConsent } from "./src/device/storage";
+import { createPhoneSorter } from "./src/phoneAi/runSort";
 import { HomeScreen } from "./src/ui/HomeScreen";
 import { PhoneAiScreen } from "./src/ui/PhoneAiScreen";
 import { ReviewScreen } from "./src/ui/ReviewScreen";
-import { SettingsScreen } from "./src/ui/SettingsScreen";
 import { TripScreen } from "./src/ui/TripScreen";
 import { s } from "./src/ui/theme";
 
@@ -29,23 +26,15 @@ interface Scan {
   kept: Kept;
 }
 
-type Route = { name: "home" } | { name: "trip"; index: number } | { name: "review" } | { name: "settings" } | { name: "phone-ai" };
+type Route = { name: "home" } | { name: "trip"; index: number } | { name: "review" } | { name: "phone-ai" };
 
 export default function App() {
-  const client = useMemo(makeAiClient, []);
+  // One sorter for the whole app, so a photo is read once however often a trip is sorted.
+  const sorter = useMemo(() => (phoneModel ? createPhoneSorter(phoneModel, () => performance.now()) : null), []);
   const tz = -new Date().getTimezoneOffset();
   const [route, setRoute] = useState<Route>({ name: "home" });
   const [progress, setProgress] = useState<string | null>(null);
   const [scan, setScan] = useState<Scan | null>(null);
-  const [consent, setConsent] = useState<Consent | null>(null);
-  const [usage, setUsage] = useState<UsageInfo | null>(null);
-
-  const refreshUsage = () => client.usage().then(setUsage).catch(() => undefined);
-
-  useEffect(() => {
-    loadConsent().then(setConsent);
-    refreshUsage();
-  }, []);
 
   // Android back button returns to the home screen instead of closing the app.
   useEffect(() => {
@@ -81,8 +70,6 @@ export default function App() {
     }
   }
 
-  const adsOff = usage?.adsOff ?? false;
-
   let screen: React.ReactNode;
   if (route.name === "trip" && scan) {
     const trip = scan.trips[route.index];
@@ -94,12 +81,8 @@ export default function App() {
         photos={scan.photos.filter((p) => ids.has(p.id))}
         cleanup={withoutKept(scan.plan, scan.kept)}
         uris={scan.uris}
-        client={client}
-        consent={consent}
-        adsOff={adsOff}
+        sorter={sorter}
         tz={tz}
-        onConsent={setConsent}
-        onUsageChanged={refreshUsage}
         onBack={() => setRoute({ name: "home" })}
       />
     );
@@ -116,10 +99,6 @@ export default function App() {
     );
   } else if (route.name === "phone-ai") {
     screen = <PhoneAiScreen onBack={() => setRoute({ name: "home" })} />;
-  } else if (route.name === "settings") {
-    screen = (
-      <SettingsScreen consent={consent} usage={usage} isDemo={client.isDemo} onConsent={setConsent} onBack={() => setRoute({ name: "home" })} />
-    );
   } else {
     screen = (
       <HomeScreen
@@ -127,14 +106,11 @@ export default function App() {
         progress={progress}
         trips={scan?.trips ?? null}
         plan={scan?.plan ?? null}
-        isDemo={client.isDemo}
-        adsOff={adsOff}
         tz={tz}
         onScan={runScan}
         onOpenTrip={(index) => setRoute({ name: "trip", index })}
         onReviewJunk={() => setRoute({ name: "review" })}
         onPhoneAi={() => setRoute({ name: "phone-ai" })}
-        onSettings={() => setRoute({ name: "settings" })}
       />
     );
   }
