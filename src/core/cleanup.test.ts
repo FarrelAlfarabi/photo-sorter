@@ -8,7 +8,7 @@ const meta = (id: string, extra: Partial<PhotoMeta> = {}): PhotoMeta => ({
 const A = "0000000000000000";
 const A_NEAR = "0000000000000003"; // 2 bits away
 const FAR = "ffffffffffffffff";
-const an = (hash: string, sharpness = 500): PhotoAnalysis => ({ hash, sharpness });
+const an = (hash: string, sharpness = 500, crispness = 0.6): PhotoAnalysis => ({ hash, sharpness, crispness });
 
 describe("buildCleanupPlan", () => {
   it("keeps everything when nothing is wrong", () => {
@@ -62,5 +62,48 @@ describe("buildCleanupPlan", () => {
   it("skips photos that have no analysis instead of crashing", () => {
     const plan = buildCleanupPlan([meta("a")], {});
     expect(plan.cuts).toEqual([]);
+  });
+
+  describe("near duplicates", () => {
+    const TEN_BITS = "00000000000003ff"; // 10 bits from A
+    const FIVE_BITS = "000000000000001f"; // 5 bits from A
+    const at = (id: string, seconds: number) => meta(id, { takenAt: seconds * 1000 });
+
+    it("catches a looser match when the shots were taken seconds apart", () => {
+      const plan = buildCleanupPlan([at("a", 0), at("b", 3)], { a: an(A, 300), b: an(TEN_BITS, 900) });
+      expect(plan.cuts).toEqual([{ id: "a", reason: "duplicate", keptId: "b" }]);
+    });
+
+    it("keeps both when they only look alike and were taken far apart, like two sunsets", () => {
+      const plan = buildCleanupPlan([at("a", 0), at("b", 3600)], { a: an(A), b: an(FIVE_BITS) });
+      expect(plan.cuts).toEqual([]);
+    });
+
+    it("still catches a saved copy of the same photo from another day", () => {
+      const plan = buildCleanupPlan([at("a", 0), at("b", 90_000)], { a: an(A, 900), b: an(A_NEAR, 300) });
+      expect(plan.cuts).toEqual([{ id: "b", reason: "duplicate", keptId: "a" }]);
+    });
+
+    it("never cuts a photo that does not match the kept one directly", () => {
+      // a matches b and b matches c, but a and c are 20 bits apart. The sharpest is a.
+      const TWENTY_BITS = "00000000000fffff";
+      const plan = buildCleanupPlan(
+        [at("a", 0), at("b", 2), at("c", 4)],
+        { a: an(A, 900), b: an(TEN_BITS, 500), c: an(TWENTY_BITS, 700) },
+      );
+      expect(plan.cuts).toEqual([{ id: "b", reason: "duplicate", keptId: "a" }]);
+      expect(plan.bursts).toEqual([{ bestId: "a", ids: ["a", "b"] }]);
+    });
+  });
+
+  describe("blur", () => {
+    it("catches a smeared shot that still has strong edges", () => {
+      const plan = buildCleanupPlan([meta("a")], { a: an(A, 218, 0.2) });
+      expect(plan.cuts).toEqual([{ id: "a", reason: "blurry" }]);
+    });
+    it("keeps a soft but crisp photo, like a calm sky", () => {
+      const plan = buildCleanupPlan([meta("a")], { a: an(A, 60, 0.6) });
+      expect(plan.cuts).toEqual([]);
+    });
   });
 });

@@ -57,3 +57,48 @@ describe("downsampleGray", () => {
     expect(() => downsampleGray([1, 2, 3], 3, 1, 2, 1)).toThrow(/evenly/i);
   });
 });
+
+import { analyseGray, crispness } from "./analysis";
+
+/** Repeatable noise, so every run sees the same picture. */
+const noise = (w: number, h: number) => {
+  let seed = 7;
+  return Array.from({ length: w * h }, () => (seed = (seed * 16807) % 2147483647) % 256);
+};
+/** Smears each row sideways, like a moving hand. */
+const smearRows = (g: number[], w: number, by: number) =>
+  g.map((_, i) => {
+    let sum = 0;
+    for (let k = 0; k < by; k++) sum += g[Math.floor(i / w) * w + (((i % w) + k) % w)];
+    return sum / by;
+  });
+
+describe("crispness", () => {
+  it("is high for fine detail and low once the same picture is smeared", () => {
+    const sharp = noise(60, 60);
+    expect(crispness(sharp, 60, 60)).toBeGreaterThan(0.5);
+    expect(crispness(smearRows(sharp, 60, 15), 60, 60)).toBeLessThan(0.3);
+  });
+  it("does not depend on how strong the contrast is", () => {
+    const sharp = noise(60, 60);
+    const faint = sharp.map((v) => 100 + v / 20);
+    expect(crispness(faint, 60, 60)).toBeCloseTo(crispness(sharp, 60, 60), 5);
+  });
+  it("is zero for a flat picture instead of not a number", () => {
+    expect(crispness(new Array(3600).fill(90), 60, 60)).toBe(0);
+  });
+  it("rejects a grid with the wrong size", () => {
+    expect(() => crispness([1, 2, 3], 10, 10)).toThrow(/size/i);
+  });
+});
+
+describe("analyseGray", () => {
+  it("gives the fingerprint, sharpness and crispness of one small grey copy", () => {
+    const g = noise(180, 160);
+    expect(analyseGray(g, 180, 160)).toEqual({
+      hash: dHash(downsampleGray(g, 180, 160, 9, 8)),
+      sharpness: laplacianVariance(downsampleGray(g, 180, 160, 90, 80), 90, 80),
+      crispness: crispness(g, 180, 160),
+    });
+  });
+});

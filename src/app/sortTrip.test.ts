@@ -4,7 +4,7 @@ import type { CleanupPlan } from "../core/cleanup";
 import { CONSENT_VERSION } from "../core/consent";
 import { createDescriptionCache } from "../core/descriptionCache";
 import type { PhotoMeta } from "../core/types";
-import { sortTrip, type SortTripInput } from "./sortTrip";
+import { sortTrip, type SortTripInput, type SortTripResult } from "./sortTrip";
 
 const T0 = Date.UTC(2026, 5, 1, 9);
 const meta = (id: string, h = 0): PhotoMeta => ({ id, takenAt: T0 + h * 3600_000, width: 1, height: 1, filename: id });
@@ -66,10 +66,51 @@ describe("sortTrip", () => {
   });
 
   it("puts photos that could not be described into Not sure", async () => {
-    const cuts: CleanupPlan = { mode: "suggest-only", cuts: [{ id: "b", reason: "blurry" }], bursts: [] };
-    const out = await sortTrip(input({ cleanup: cuts, client: demoAiClient() }));
+    const client: AiClient = {
+      ...demoAiClient(),
+      describe: async (images) => ({
+        results: [{ id: images[0].id, description: "x", tags: ["food"] }],
+        remaining: 0,
+        notDescribed: images.slice(1).map((i) => i.id),
+      }),
+    };
+    const out = await sortTrip(input({ client }));
     if (out.kind !== "done") throw new Error("expected done");
     expect(out.groups.find((g) => g.name === "Not sure")?.photoIds).toContain("b");
+  });
+
+  describe("photos the clean up suggests removing", () => {
+    const cleanup: CleanupPlan = {
+      mode: "suggest-only",
+      cuts: [
+        { id: "copy", reason: "duplicate", keptId: "a" },
+        { id: "smear", reason: "blurry" },
+        { id: "shot", reason: "screenshot" },
+      ],
+      bursts: [{ bestId: "a", ids: ["a", "copy"] }],
+    };
+    const photos = [meta("a"), meta("copy"), meta("smear"), meta("shot"), meta("b", 30)];
+    const placed = (out: SortTripResult) => (out.kind === "done" ? out.groups.flatMap((g) => g.photoIds).sort() : null);
+
+    it("stay out of 'by day'", async () => {
+      const out = await sortTrip(input({ request: "by day", photos, cleanup }));
+      expect(placed(out)).toEqual(["a", "b"]);
+      expect(out.kind === "done" && out.leftOut).toEqual({ duplicate: 1, blurry: 1, screenshot: 1 });
+    });
+
+    it("stay out of requested groups and out of Not sure, even when described before", async () => {
+      const cache = createDescriptionCache(memoryStorage());
+      const food = { description: "ramen", tags: ["food"] };
+      await cache.saveMany({ a: food, copy: food, smear: food });
+      const out = await sortTrip(input({ photos, cleanup, cache, client: demoAiClient() }));
+      expect(placed(out)).toEqual(["a", "b"]);
+      expect(out.kind === "done" && out.leftOut).toEqual({ duplicate: 1, blurry: 1, screenshot: 1 });
+    });
+
+    it("counts only this trip's photos as left out", async () => {
+      const out = await sortTrip(input({ request: "by day", photos: [meta("a"), meta("copy")], cleanup }));
+      expect(out.kind === "done" && out.leftOut).toEqual({ duplicate: 1, blurry: 0, screenshot: 0 });
+    });
   });
 
   it("falls back to the free offline sort when the AI sort fails", async () => {
