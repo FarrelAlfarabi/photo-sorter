@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, BackHandler, View } from "react-native";
 import { runJob } from "./src/app/job";
 import { withoutPhotos } from "./src/app/savedScan";
+import type { MadeAlbums } from "./src/app/madeAlbums";
 import { buildCleanupPlan, type CleanupPlan } from "./src/core/cleanup";
 import { isReady, lastDays, type Choice, type Found } from "./src/core/choice";
 import { toggleKept, withoutKept, type Kept } from "./src/core/review";
@@ -10,8 +11,8 @@ import { photoSets, type PhotoSet } from "./src/core/trips";
 import type { PhotoMeta } from "./src/core/types";
 import { askNotifications, jobPhone } from "./src/device/jobPhone";
 import { phoneModel } from "./src/device/phoneModel";
-import { corrections, lastScan, loadKept, loadNotTrips, loadScanSpeed, saveKept, saveNotTrips, saveScanSpeed, type TimeSpan } from "./src/device/storage";
-import { askAccess, canRemove, countChosen, otherDays, photoAccess, photosStillThere, removePhotos, scanLibrary, selectMorePhotos, type Access, type ScanResult } from "./src/device/scan";
+import { corrections, lastScan, loadKept, loadMade, loadNotTrips, loadScanSpeed, saveKept, saveMade, saveNotTrips, saveScanSpeed, type TimeSpan } from "./src/device/storage";
+import { askAccess, canRemove, countChosen, otherDays, photoAccess, photosInTrash, photosStillThere, removeCopies, removePhotos, scanLibrary, selectMorePhotos, type Access, type ScanResult } from "./src/device/scan";
 import { createPhoneSorter } from "./src/phoneAi/runSort";
 import { HomeScreen } from "./src/ui/HomeScreen";
 import { PhoneAiScreen } from "./src/ui/PhoneAiScreen";
@@ -46,6 +47,7 @@ export default function App() {
   const [found, setFound] = useState<Found | null>(null);
   const [msPerPhoto, setMsPerPhoto] = useState(0);
   const [notTrips, setNotTrips] = useState<TimeSpan[]>([]);
+  const [made, setMade] = useState<MadeAlbums | null>(null);
   const stop = useRef(false);
   /** The user started something, so the last scan must not come back over it. */
   const touched = useRef(false);
@@ -75,6 +77,7 @@ export default function App() {
       setAccess(now);
       if (now !== "none") restore();
     });
+    loadMade().then(setMade);
     loadScanSpeed().then(setMsPerPhoto);
     loadNotTrips().then(setNotTrips);
   }, []);
@@ -184,16 +187,42 @@ export default function App() {
     saveKept(kept);
   }
 
+  function rememberMade(next: MadeAlbums | null) {
+    setMade(next);
+    saveMade(next);
+  }
+
+  /** Moves only the copies the app made to the trash. True when they are gone. */
+  function undoAlbums(albums: MadeAlbums): Promise<boolean> {
+    return new Promise((done) =>
+      Alert.alert("Undo these albums?", "The copies go to the trash. Your original photos, and anything you added to the albums, stay.", [
+        { text: "Keep albums", style: "cancel", onPress: () => done(false) },
+        {
+          text: "Undo",
+          onPress: async () => {
+            const gone = await removeCopies(albums).catch(() => 0);
+            if (gone) rememberMade(null);
+            else Alert.alert("Could not undo", "The copies could not be moved. You can remove the albums in your gallery app.");
+            done(gone > 0);
+          },
+        },
+      ], { cancelable: false }),
+    );
+  }
+
   async function removeJunk() {
     if (!scan) return;
-    const ids = withoutKept(scan.plan, scan.kept).cuts.map((c) => c.id);
     try {
-      const gone = new Set(await removePhotos(ids));
+      // Photos may have been deleted in the gallery since the scan. A duplicate stays when the photo to keep is gone.
+      const there = await photosStillThere(scan.photos);
+      const now = withoutPhotos({ ...scan, choice }, new Set(scan.photos.flatMap((p) => (there.has(p.id) ? [] : [p.id]))));
+      const ids = new Set(withoutKept(now.plan, now.kept).cuts.map((c) => c.id));
+      const gone = new Set(await removePhotos(now.photos.filter((p) => ids.has(p.id))));
       if (!gone.size) {
         Alert.alert("Nothing was removed", "Your photos are all still in your gallery.");
         return;
       }
-      const left = withoutPhotos({ ...scan, choice }, gone);
+      const left = withoutPhotos(now, gone);
       setChoice(left.choice);
       setScan(left);
       const { photos, uris, notes, plan } = left;
@@ -202,7 +231,7 @@ export default function App() {
       setRoute({ name: "home" });
       Alert.alert(
         "Moved to the trash",
-        `${gone.size} photo${gone.size === 1 ? "" : "s"} moved. Android keeps them for about 30 days, so you can still get them back in your gallery app. The space comes back after that. The rest of your scan is still here.`,
+        `${gone.size < ids.size ? `Android moved only ${gone.size} of ${ids.size} photos. The others are still in your gallery. ` : ""}${await photosInTrash([...gone])} photo${gone.size === 1 ? " is" : "s are"} in Android's trash now. They stay there for about 30 days. Look for the trash in your gallery app or in the Files app. If your gallery still shows them, close it and open it again. The space comes back after that. The rest of your scan is still here.`,
       );
     } catch (e) {
       Alert.alert("Could not remove", e instanceof Error ? e.message : String(e));
@@ -222,6 +251,8 @@ export default function App() {
         sorter={sorter}
         tz={tz}
         onBack={() => setRoute({ name: "home" })}
+        onMade={rememberMade}
+        onUndo={undoAlbums}
         onNotTrip={isTrip ? () => rejectTrip(set) : undefined}
       />
     );
@@ -273,6 +304,8 @@ export default function App() {
         plan={plan}
         onOpen={(set, isTrip) => setRoute({ name: "sort", set, isTrip })}
         onReviewJunk={() => setRoute({ name: "review" })}
+        made={made}
+        onUndoAlbums={undoAlbums}
         learned={learned}
         onForget={forget}
         onPhoneAi={() => setRoute({ name: "phone-ai" })}

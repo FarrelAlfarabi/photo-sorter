@@ -1,4 +1,4 @@
-import { bitsApart, hashBits, type HashBits } from "./analysis";
+import { bitsApart, hashBits, sameDetail, type HashBits } from "./analysis";
 import { looksLikeScreenshot } from "./screenshots";
 import type { PhotoAnalysis, PhotoMeta } from "./types";
 
@@ -35,6 +35,9 @@ export interface CleanupOptions {
   burstSeconds?: number;
 }
 
+/** Copies saved again by a chat app score 0.998 or more, different receipts and chats 0.995 or less. */
+const SAME_DETAIL = 0.997;
+
 export function buildCleanupPlan(
   photos: PhotoMeta[],
   analysis: Record<string, PhotoAnalysis>,
@@ -62,11 +65,12 @@ export function buildCleanupPlan(
     (a, b) => Number(isBlurry(a)) - Number(isBlurry(b)) || analysis[b.id].sharpness - analysis[a.id].sharpness,
   );
   const bits: HashBits[] = ranked.map((p) => hashBits(analysis[p.id].hash));
-  // Plain pictures (sky, sunset, night) have similar hashes, so a loose match only counts within one burst.
+  // Plain pictures (sky, receipts, chats) have similar hashes. So the picture itself must match too, or both must be from one burst.
   const sameShot = (i: number, j: number) => {
     const apart = bitsApart(bits[i], bits[j]);
-    if (apart <= maxDistance) return true;
+    if (apart > Math.max(maxDistance, maxBurstDistance)) return false;
     const [a, b] = [ranked[i], ranked[j]];
+    if (apart <= maxDistance && sameDetail(analysis[a.id].detail, analysis[b.id].detail) >= SAME_DETAIL) return true;
     return apart <= maxBurstDistance && !a.roughTime && !b.roughTime && Math.abs(a.takenAt - b.takenAt) <= burstMs;
   };
 

@@ -7,7 +7,8 @@ import type { CleanupPlan } from "../core/cleanup";
 import { movePhoto, NOT_SURE } from "../core/groups";
 import type { PhotoMeta } from "../core/types";
 import { askNotifications, jobPhone } from "../device/jobPhone";
-import { createAlbums, removeAlbums, type MadeAlbums } from "../device/scan";
+import type { MadeAlbums } from "../app/madeAlbums";
+import { createAlbums, photosInGallery, showPhoto } from "../device/scan";
 import { parseGroups } from "../phoneAi/match";
 import type { PhoneSorter } from "../phoneAi/runSort";
 import { Button } from "./Button";
@@ -24,6 +25,9 @@ interface Props {
   sorter: PhoneSorter | null;
   tz: number;
   onBack(): void;
+  /** The albums made last, also from another screen. */
+  onMade(made: MadeAlbums): void;
+  onUndo(made: MadeAlbums): Promise<boolean>;
   /** Only for a trip: moves its photos back to everyday. */
   onNotTrip?(): void;
 }
@@ -35,23 +39,23 @@ export function TripScreen(p: Props) {
   const [request, setRequest] = useState("");
   const [working, setWorking] = useState<string | null>(null);
   const [result, setResult] = useState<SortTripResult | null>(null);
-  const [madeAlbums, setMadeAlbums] = useState<string[]>([]);
+  const [made, setMade] = useState<MadeAlbums | null>(null);
   /** The request that gave the result on screen. The text box may have changed since. */
   const [sortedBy, setSortedBy] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
 
   // Day groups come from the clock, so there is nothing to correct. Albums that exist would not follow a move.
-  const canMove = result?.source === "phone-ai" && !madeAlbums.length;
+  const canMove = result?.source === "phone-ai" && !made;
   const order = result?.source === "phone-ai" ? parseGroups(sortedBy).map((g) => g.name) : [];
   const pickedFrom = result?.groups.find((g) => picked !== null && g.photoIds.includes(picked))?.name;
 
   const canMakeAlbums = result?.groups.some((g) => g.name !== NOT_SURE) ?? false;
 
   async function run() {
-    if (!request.trim()) return;
+    if (!request.trim() || working !== null) return;
     setResult(null);
     setPicked(null);
-    setMadeAlbums([]);
+    setMade(null);
     setWorking("Getting ready...");
     try {
       await askNotifications();
@@ -89,22 +93,24 @@ export function TripScreen(p: Props) {
       const job = {
         title: "Creating albums",
         doneTitle: "Albums created",
-        doneText: (made: MadeAlbums) => (made.ids.length ? `${made.photos} photos are in your gallery, in ${made.ids.length} new album${made.ids.length === 1 ? "" : "s"}.` : null),
+        doneText: ({ names, copies }: MadeAlbums) => (names.length ? `${copies.length} photos copied to ${names.length} album${names.length === 1 ? "" : "s"}.` : null),
         onProgress: (d: number, t: number) => setWorking(`Copying photo ${d} of ${t}`),
       };
-      const { ids, photos } = await runJob(jobPhone, job, (onProgress) => createAlbums(plan, onProgress));
-      if (!ids.length) throw new Error("No photo could be copied.");
-      setMadeAlbums(ids);
-      Alert.alert("Albums created", albumsText(plan, ids.length, photos));
-    } catch {
-      Alert.alert("Could not create albums", "Check that the app may change your photo library.");
+      const now = await runJob(jobPhone, job, (onProgress) => createAlbums(plan, onProgress));
+      const there = await photosInGallery(now.copies);
+      if (!there) throw new Error("No photo could be copied. Check that the phone has free space.");
+      setMade(now);
+      p.onMade(now);
+      Alert.alert("Albums created", albumsText(plan, now.names.length, there));
+    } catch (e) {
+      Alert.alert("Could not create albums", e instanceof Error ? e.message : String(e));
     } finally {
       setWorking(null);
     }
   }
 
   async function undo() {
-    if (await removeAlbums(madeAlbums)) setMadeAlbums([]);
+    if (made && (await p.onUndo(made))) setMade(null);
   }
 
   return (
@@ -149,8 +155,12 @@ export function TripScreen(p: Props) {
             {result.unread > 0 && ` ${result.unread} could not be opened and went to Not sure.`}
           </Text>
           {leftOutText(result.leftOut) !== "" && <Text style={s.small}>{leftOutText(result.leftOut)}</Text>}
-          {madeAlbums.length > 0 ? (
-            <Text style={s.body}>These albums are in your gallery now.</Text>
+          {made ? (
+            <View style={s.card}>
+              <Text style={s.h3}>These albums are in your gallery now</Text>
+              <Button label="Open in gallery" onPress={() => showPhoto(made.copies[0]).catch(() => Alert.alert("No gallery app could open it"))} />
+              <Button label="Undo albums" kind="ghost" onPress={undo} />
+            </View>
           ) : (
             canMakeAlbums && (
               <View style={s.card}>
@@ -178,8 +188,7 @@ export function TripScreen(p: Props) {
               )}
             </View>
           ))}
-          {madeAlbums.length > 0 && <Button label="Undo albums" kind="ghost" onPress={undo} />}
-          {madeAlbums.length === 0 && canMakeAlbums && (
+          {!made && canMakeAlbums && (
             <Button label="Create these albums" onPress={makeAlbums} />
           )}
           <Text style={s.small}>Photos in "Not sure" are left where they are.</Text>

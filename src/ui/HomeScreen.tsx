@@ -1,6 +1,7 @@
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { isReady, scanText, type Choice, type Found } from "../core/choice";
 import type { CleanupPlan } from "../core/cleanup";
+import type { MadeAlbums } from "../app/madeAlbums";
 import type { PhotoSet, PhotoSets } from "../core/trips";
 import type { Access } from "../device/scan";
 import { Button } from "./Button";
@@ -26,6 +27,9 @@ interface Props {
   plan: CleanupPlan | null;
   onOpen(set: PhotoSet, isTrip: boolean): void;
   onReviewJunk(): void;
+  /** The albums the app made last, or null. */
+  made: MadeAlbums | null;
+  onUndoAlbums(made: MadeAlbums): void;
   /** How many photos the user has moved to another group. */
   learned: number;
   onForget(): void;
@@ -40,7 +44,7 @@ export function HomeScreen(p: Props) {
   const row = (set: PhotoSet, isTrip = false, title = set.title) => {
     const count = set.photoIds.filter((id) => !junk.has(id)).length;
     return (
-      <Pressable key={`${title} ${set.start}`} onPress={() => p.onOpen(set, isTrip)} accessibilityRole="button" style={{ paddingVertical: 8 }}>
+      <Pressable key={`${title} ${set.start}`} onPress={() => p.onOpen(set, isTrip)} disabled={busy} accessibilityRole="button" style={{ paddingVertical: 8 }}>
         <Text style={s.h3}>{title}</Text>
         <Text style={s.small}>{count} {count === 1 ? "photo" : "photos"} · tap to sort</Text>
       </Pressable>
@@ -85,7 +89,7 @@ export function HomeScreen(p: Props) {
               {`Blurry: ${counts.blurry ?? 0}   Screenshots: ${counts.screenshot ?? 0}   Duplicates: ${counts.duplicate ?? 0}`}
             </Text>
             <Text style={s.small}>These are left out of every group below. Nothing is removed until you confirm.</Text>
-            <Button label="Review suggested junk" kind="ghost" onPress={p.onReviewJunk} />
+            <Button label="Review suggested junk" kind="ghost" onPress={p.onReviewJunk} disabled={busy} />
           </View>
 
           <View style={s.card}>
@@ -113,6 +117,13 @@ export function HomeScreen(p: Props) {
             </View>
           )}
         </>
+      )}
+      {p.made && (
+        <View style={s.card}>
+          <Text style={s.h3}>Albums made last</Text>
+          <Text style={s.body}>{`${p.made.names.join(", ")}. ${p.made.copies.length} photo${p.made.copies.length === 1 ? "" : "s"} copied.`}</Text>
+          <Button label="Undo these albums" kind="ghost" onPress={() => p.onUndoAlbums(p.made!)} disabled={busy} />
+        </View>
       )}
       {p.learned > 0 && (
         <View style={s.card}>

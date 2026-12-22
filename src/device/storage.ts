@@ -1,5 +1,6 @@
 // Remembers, on this phone, the last scan, which albums the app made, which suggestions the user unticked and which photos they moved.
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { parseMade, type MadeAlbums } from "../app/madeAlbums";
 import { createSavedScan } from "../app/savedScan";
 import { addIds, parseIds } from "../core/ownAlbums";
 import { createCorrections } from "../phoneAi/learn";
@@ -35,6 +36,10 @@ export async function loadNotTrips(): Promise<TimeSpan[]> {
   }
 }
 export const saveNotTrips = (spans: TimeSpan[]) => AsyncStorage.setItem(NOT_TRIPS, JSON.stringify(spans));
+
+const MADE_ALBUMS = "madeAlbums.v1";
+export const loadMade = async () => parseMade(await AsyncStorage.getItem(MADE_ALBUMS));
+export const saveMade = (made: MadeAlbums | null) => (made ? AsyncStorage.setItem(MADE_ALBUMS, JSON.stringify(made)) : AsyncStorage.removeItem(MADE_ALBUMS));
 
 const SCAN_SPEED = "msPerPhoto.v1";
 const FIRST_GUESS_MS = 150;

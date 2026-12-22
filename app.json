@@ -24,6 +24,7 @@
         "READ_EXTERNAL_STORAGE"
       ],
       "versionCode": 4,
+      "allowBackup": false,
       "blockedPermissions": [
         "android.permission.INTERNET",
         "android.permission.SYSTEM_ALERT_WINDOW"
@@ -48,6 +49,7 @@
         "expo-build-properties",
         {
           "android": {
+            "minSdkVersion": 30,
             "enableMinifyInReleaseBuilds": false,
             "enableShrinkResourcesInReleaseBuilds": false
           }

@@ -47,14 +47,14 @@ export function createSavedScan(storage: Storage) {
     },
 
     /** Null when there is none. `stillThere` says which photos were not deleted since. */
-    async load(stillThere: (ids: string[]) => Promise<ReadonlySet<string>>): Promise<SavedScan | null> {
+    async load(stillThere: (photos: PhotoMeta[]) => Promise<ReadonlySet<string>>): Promise<SavedScan | null> {
       try {
         const parts = Number(await storage.getItem(KEY)) || 0;
         if (!parts) return null;
         let text = "";
         for (let i = 0; i < parts; i++) text += (await storage.getItem(partKey(i))) ?? "";
         const scan = JSON.parse(text) as SavedScan;
-        const there = await stillThere(scan.photos.map((p) => p.id));
+        const there = await stillThere(scan.photos);
         return there.size ? withoutPhotos(scan, new Set(scan.photos.flatMap((p) => (there.has(p.id) ? [] : [p.id])))) : null;
       } catch {
         return null;

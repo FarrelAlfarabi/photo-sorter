@@ -1,6 +1,7 @@
 import { dayRange, type Choice } from "../core/choice";
 import { collectPhotos, type Page } from "../core/ownAlbums";
 import { looksLikeScreenshot } from "../core/screenshots";
+import type { PhotoMeta } from "../core/types";
 import { newestFirst, toPhotoMeta, whenTaken, type AssetLike } from "../device/convert";
 
 export interface LibraryPhoto extends AssetLike {
@@ -56,14 +57,24 @@ export async function daysAround<T extends LibraryPhoto>(chosen: number[], libra
     .slice(0, limit);
 }
 
-/** Which of these photos were not deleted. Reads the list only, newest first, and stops when it has them all. */
-export async function stillThere(ids: string[], library: Library): Promise<Set<string>> {
-  const missing = new Set(ids);
+export type Saved = Pick<PhotoMeta, "id" | "filename" | "takenAt">;
+
+/**
+ * Which of these photos were not deleted. Reads the list only, newest first, and stops when it has them all.
+ * Android can give the number of a deleted photo to another one, so the name and date must match too.
+ */
+export async function stillThere(photos: Saved[], library: Library): Promise<Set<string>> {
+  const missing = new Map(photos.map((p) => [p.id, p]));
   const there = new Set<string>();
   let after: string | undefined;
   while (missing.size) {
     const page = await library.page({ sortBy: "creationTime" }, after);
-    for (const { id } of page.assets) if (missing.delete(id)) there.add(id);
+    for (const asset of page.assets) {
+      const saved = missing.get(asset.id);
+      if (!saved) continue;
+      missing.delete(asset.id);
+      if (saved.filename === asset.filename && saved.takenAt === whenTaken(asset).takenAt) there.add(asset.id);
+    }
     if (!page.hasNextPage || !page.assets.length) break;
     after = page.endCursor;
   }

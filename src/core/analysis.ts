@@ -91,11 +91,30 @@ function detailLost(gray: number[], lines: number, length: number, lineStep: num
   return total === 0 ? 0 : lost / total;
 }
 
+/** How well two small grey copies match, from 0 to 1. Brighter or darker does not matter, other lines of text do. */
+export function sameDetail(a: Uint8Array, b: Uint8Array): number {
+  const mean = (v: Uint8Array) => v.reduce((sum, x) => sum + x, 0) / v.length;
+  const [ma, mb] = [mean(a), mean(b)];
+  let ab = 0;
+  let aa = 0;
+  let bb = 0;
+  for (let i = 0; i < a.length; i++) {
+    const [x, y] = [a[i] - ma, b[i] - mb];
+    ab += x * y;
+    aa += x * x;
+    bb += y * y;
+  }
+  if (!aa || !bb) return aa === bb ? 1 : 0;
+  return Math.max(0, ab / Math.sqrt(aa * bb));
+}
+
 /** Everything the clean up needs from one small grey copy. Sizes must be multiples of 90x80 and 9x8. */
 export function analyseGray(gray: number[], width: number, height: number): PhotoAnalysis {
+  const small = downsampleGray(gray, width, height, 90, 80);
   return {
     hash: dHash(downsampleGray(gray, width, height, 9, 8)),
-    sharpness: laplacianVariance(downsampleGray(gray, width, height, 90, 80), 90, 80),
+    sharpness: laplacianVariance(small, 90, 80),
     crispness: crispness(gray, width, height),
+    detail: Uint8Array.from(small, Math.round),
   };
 }

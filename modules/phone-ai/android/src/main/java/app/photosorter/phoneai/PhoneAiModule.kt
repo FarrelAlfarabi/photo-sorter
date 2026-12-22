@@ -3,17 +3,16 @@ package app.photosorter.phoneai
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
-import android.graphics.Matrix
-import android.media.ExifInterface
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
+import android.provider.MediaStore
 import expo.modules.kotlin.activityresult.AppContextActivityResultLauncher
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.functions.Coroutine
@@ -105,10 +104,20 @@ class PhoneAiModule : Module() {
 
     AsyncFunction("battery") { readBattery() }
 
-    Constant("hasTrash") { Build.VERSION.SDK_INT >= Build.VERSION_CODES.R }
-
     RegisterActivityContracts {
       askTrash = registerForActivityResult(TrashContract(this@PhoneAiModule))
+    }
+
+    // What Android itself says about these photos, right now.
+    AsyncFunction("countPhotos") { ids: List<String>, inTrash: Boolean -> Gallery(context).count(ids, inTrash) }
+    AsyncFunction("copyToAlbum") { id: String, album: String -> Gallery(context).copy(id, album) }
+    AsyncFunction("trashOwn") { ids: List<String> -> Gallery(context).trashOwn(ids) }
+
+    AsyncFunction("showPhoto") { id: String ->
+      val photo = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id.toLong())
+      val open = Intent(Intent.ACTION_VIEW).setDataAndType(photo, "image/*")
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      context.startActivity(open)
     }
 
     AsyncFunction("trash") Coroutine { ids: List<String> -> askTrash.launch(ArrayList(ids)) }
@@ -145,51 +154,19 @@ class PhoneAiModule : Module() {
 
   /** The whole photo squeezed into 224 by 224, turned the right way up. The model was trained on squeezed photos. */
   private fun loadSquare(uri: Uri): Bitmap {
-    val big = if (Build.VERSION.SDK_INT >= 28) {
-      ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, _, _ ->
-        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-        decoder.setTargetSize(OPEN_SIDE, OPEN_SIDE)
-      }
-    } else {
-      Bitmap.createScaledBitmap(loadRough(uri, OPEN_SIDE), OPEN_SIDE, OPEN_SIDE, true)
-    }
+    val big = load(uri) { _, _ -> OPEN_SIDE to OPEN_SIDE }
     return Bitmap.createScaledBitmap(big, SIDE, SIDE, true).also { big.recycle() }
   }
 
   /** The whole photo, turned the right way up, with its long side at PEOPLE_SIDE. */
-  private fun loadWhole(uri: Uri): Bitmap {
-    if (Build.VERSION.SDK_INT >= 28) {
-      return ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
-        val (w, h) = fitSize(info.size.width, info.size.height)
-        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-        decoder.setTargetSize(w, h)
-      }
-    }
-    val rough = loadRough(uri, PEOPLE_SIDE)
-    val (w, h) = fitSize(rough.width, rough.height)
-    return Bitmap.createScaledBitmap(rough, w, h, true)
-  }
+  private fun loadWhole(uri: Uri): Bitmap = load(uri, ::fitSize)
 
-  /** For Android 8 and older: a photo turned the right way up, shrunk while reading but no smaller than `side`. */
-  private fun loadRough(uri: Uri, side: Int): Bitmap {
-    fun stream() = context.contentResolver.openInputStream(uri) ?: throw IllegalArgumentException("Cannot open photo")
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    stream().use { BitmapFactory.decodeStream(it, null, bounds) }
-    val options = BitmapFactory.Options().apply {
-      inSampleSize = max(1, Integer.highestOneBit(max(1, min(bounds.outWidth, bounds.outHeight) / side)))
+  private fun load(uri: Uri, size: (Int, Int) -> Pair<Int, Int>): Bitmap =
+    ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+      val (w, h) = size(info.size.width, info.size.height)
+      decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+      decoder.setTargetSize(w, h)
     }
-    val rough = stream().use { BitmapFactory.decodeStream(it, null, options) } ?: throw IllegalArgumentException("Cannot read photo")
-    val degrees = stream().use {
-      when (ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-        ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-        ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-        ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-        else -> 0f
-      }
-    }
-    if (degrees == 0f) return rough
-    return Bitmap.createBitmap(rough, 0, 0, rough.width, rough.height, Matrix().apply { postRotate(degrees) }, true)
-  }
 
   private fun fitSize(width: Int, height: Int): Pair<Int, Int> {
     val scale = PEOPLE_SIDE.toFloat() / max(width, height)

@@ -21,4 +21,6 @@ export interface PhotoAnalysis {
   sharpness: number;
   /** 0 to 1: how much fine detail a photo loses when it is blurred again. A smeared photo has little left to lose. */
   crispness: number;
+  /** The picture as 90 by 80 grey values, to be sure that two photos with the same hash are the same picture. */
+  detail: Uint8Array;
 }

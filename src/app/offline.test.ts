@@ -11,6 +11,9 @@ describe("the app works without the internet", () => {
     const app = JSON.parse(readFileSync("app.json", "utf8")).expo;
     expect(app.android.blockedPermissions).toContain("android.permission.INTERNET");
   });
+  it("keeps the saved scan out of Google backups", () => {
+    expect(JSON.parse(readFileSync("app.json", "utf8")).expo.android.allowBackup).toBe(false);
+  });
   it("has no server, ad or cloud AI library", () => {
     const deps = Object.keys(JSON.parse(readFileSync("package.json", "utf8")).dependencies);
     expect(deps.filter((d) => /supabase|ads|firebase|gemini|genai|openai|anthropic/i.test(d))).toEqual([]);

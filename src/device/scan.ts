@@ -4,7 +4,8 @@ import * as MediaLibrary from "expo-media-library/legacy";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import jpeg from "jpeg-js";
 import { analyseGray } from "../core/analysis";
-import { daysAround, newestPhotos, photosFor, stillThere, type Library } from "../app/choosePhotos";
+import { daysAround, newestPhotos, photosFor, stillThere, type Library, type Saved } from "../app/choosePhotos";
+import type { MadeAlbums } from "../app/madeAlbums";
 import { moveToTrash } from "../app/trash";
 import type { Choice, Found } from "../core/choice";
 import type { PhotoAnalysis, PhotoMeta } from "../core/types";
@@ -166,50 +167,46 @@ export async function otherDays(photos: PhotoMeta[], stopped: () => boolean = ()
 }
 
 /** Which of these photos were not deleted since. */
-export const photosStillThere = (ids: string[]) => stillThere(ids, library);
-
-export interface MadeAlbums {
-  /** So the user can undo. */
-  ids: string[];
-  /** Counted in the phone's gallery afterwards. */
-  photos: number;
-}
+export const photosStillThere = (photos: Saved[]) => stillThere(photos, library);
 
 /** Creates one album per item, copying (never moving) photos. A photo that cannot be copied does not stop the rest. */
 export async function createAlbums(items: { name: string; photoIds: string[] }[], onProgress: (done: number, total: number) => void): Promise<MadeAlbums> {
   const total = items.reduce((sum, i) => sum + i.photoIds.length, 0);
   let done = 0;
-  const ids: string[] = [];
+  const made = new Set<string>();
+  const copies: string[] = [];
   for (const item of items) {
-    let album: MediaLibrary.Album | null = null;
     for (const id of item.photoIds) {
       try {
-        if (album) await MediaLibrary.addAssetsToAlbumAsync([id], album, true);
-        else {
-          album = await MediaLibrary.createAlbumAsync(item.name, id, true);
-          await rememberAlbum(album.id);
-          ids.push(album.id);
-        }
+        const copy = await phoneModel!.copyToAlbum(id, item.name);
+        if (!made.has(item.name)) await rememberAlbum(copy.albumId);
+        made.add(item.name);
+        copies.push(copy.id);
       } catch {
-        // Counted below: the user hears how many are really there.
+        // The user hears how many photos are really there.
       }
       onProgress(++done, total);
     }
   }
-  let photos = 0;
-  for (const album of ids) photos += (await MediaLibrary.getAssetsAsync({ album, mediaType: "photo", first: 1 })).totalCount;
-  return { ids, photos };
+  return { names: [...made], copies };
 }
 
-/** Undo: removes the albums the app made. On Android this deletes the copies inside them; originals stay. */
-export async function removeAlbums(albumIds: string[]): Promise<boolean> {
-  if (!albumIds.length) return true;
-  return MediaLibrary.deleteAlbumsAsync(albumIds, false);
-}
+/** Asks Android itself, so the app never says "done" about photos that did not arrive. */
+export const photosInGallery = (ids: string[]): Promise<number> => phoneModel!.countPhotos(ids, false);
+export const photosInTrash = (ids: string[]): Promise<number> => phoneModel!.countPhotos(ids, true);
 
-/** Older phones have no trash, and there the app offers no removal at all. */
-export const canRemove = phoneModel?.hasTrash ?? false;
+/** Undo: moves the copies the app made to the trash. Originals and anything else in the album stay. Returns how many went. */
+export const removeCopies = (made: MadeAlbums): Promise<number> => phoneModel!.trashOwn(made.copies);
+
+/** Opens a photo in the user's gallery app. */
+export const showPhoto = (id: string): Promise<void> => phoneModel!.showPhoto(id);
+
+export const canRemove = phoneModel !== null;
 
 /** Returns the photos that really went to the trash. */
-export const removePhotos = (ids: string[]): Promise<string[]> =>
-  moveToTrash(ids, (part) => phoneModel?.trash(part) ?? Promise.resolve(false), photosStillThere);
+export const removePhotos = (photos: Saved[]): Promise<string[]> =>
+  moveToTrash(
+    photos.map((p) => p.id),
+    (part) => phoneModel?.trash(part) ?? Promise.resolve(false),
+    (asked) => photosStillThere(photos.filter((p) => asked.includes(p.id))),
+  );

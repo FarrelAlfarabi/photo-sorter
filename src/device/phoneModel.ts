@@ -8,11 +8,16 @@ interface Notices {
   workFinished(title: string, text: string): void;
 }
 
-interface Trash {
-  /** False before Android 11, which has no trash for photos. */
-  hasTrash: boolean;
-  /** Shows Android's own question. False when the user says no. */
+interface Gallery {
+  /** Shows Android's own question. True only means that the user tapped yes, not that every photo went. */
   trash(ids: string[]): Promise<boolean>;
+  /** How many of these photos Android has now, in the trash or outside it. */
+  countPhotos(ids: string[], inTrash: boolean): Promise<number>;
+  /** Copies a photo with its date and place into Pictures/<album>. */
+  copyToAlbum(id: string, album: string): Promise<{ id: string; albumId: string }>;
+  /** Only works for photos this app made, so Android asks nothing. Returns how many went. */
+  trashOwn(ids: string[]): Promise<number>;
+  showPhoto(id: string): Promise<void>;
 }
 
-export const phoneModel = requireOptionalNativeModule<PhoneModel & Trash & Notices & { phone: string }>("PhoneAi");
+export const phoneModel = requireOptionalNativeModule<PhoneModel & Gallery & Notices & { phone: string }>("PhoneAi");
