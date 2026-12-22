@@ -4,7 +4,7 @@ import * as MediaLibrary from "expo-media-library/legacy";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import jpeg from "jpeg-js";
 import { analyseGray } from "../core/analysis";
-import { daysAround, newestPhotos, photosFor, type Library } from "../app/choosePhotos";
+import { daysAround, newestPhotos, photosFor, stillThere, type Library } from "../app/choosePhotos";
 import { moveToTrash } from "../app/trash";
 import type { Choice, Found } from "../core/choice";
 import type { PhotoAnalysis, PhotoMeta } from "../core/types";
@@ -15,6 +15,7 @@ import { loadOwnAlbums, rememberAlbum } from "./storage";
 const W = 180;
 const H = 160;
 const PAGE = 500;
+const COPY_AT_ONCE = 20;
 /** Enough other days to learn where the user normally is, and still only a few seconds of reading. */
 const OTHER_DAYS = 120;
 /**
@@ -148,27 +149,42 @@ export async function scanLibrary(
     }
     onProgress(++done, assets.length);
   }
-  const others: PhotoMeta[] = [];
-  // Without places in the chosen photos there are no trips to find, so nothing else needs reading.
-  if (photos.some((p) => p.lat !== undefined)) {
-    for (const asset of await daysAround(assets, library, own, OTHER_DAYS)) {
-      if (stopped()) break;
-      const info = await photoInfo(asset.id);
-      if (info) others.push(toPhotoMeta(asset, info));
-    }
-  }
+  const others = await otherDays(photos, stopped);
   return { photos, others, analysis, uris, chosen: assets.length, unchecked: photos.length - Object.keys(analysis).length };
 }
 
+/** Date and place of photos from other days, to learn the usual area. Never saved, so a scan from last time reads them again. */
+export async function otherDays(photos: PhotoMeta[], stopped: () => boolean = () => false): Promise<PhotoMeta[]> {
+  // Without places in the chosen photos there are no trips to find, so nothing else needs reading.
+  if (!photos.some((p) => p.lat !== undefined)) return [];
+  const others: PhotoMeta[] = [];
+  for (const asset of await daysAround(photos.map((p) => p.takenAt), library, await ownAlbums(), OTHER_DAYS)) {
+    if (stopped()) break;
+    const info = await photoInfo(asset.id);
+    if (info) others.push(toPhotoMeta(asset, info));
+  }
+  return others;
+}
+
+/** Which of these photos were not deleted since. */
+export const photosStillThere = (ids: string[]) => stillThere(ids, library);
+
 /** Creates one album per item, copying (never moving) photos. Returns album ids so the user can undo. */
-export async function createAlbums(items: { name: string; photoIds: string[] }[]): Promise<string[]> {
+export async function createAlbums(items: { name: string; photoIds: string[] }[], onProgress: (done: number, total: number) => void): Promise<string[]> {
+  const total = items.reduce((sum, i) => sum + i.photoIds.length, 0);
+  let done = 0;
   const ids: string[] = [];
   for (const item of items) {
     const [first, ...rest] = item.photoIds;
     if (!first) continue;
     const album = await MediaLibrary.createAlbumAsync(item.name, first, true);
     await rememberAlbum(album.id);
-    if (rest.length) await MediaLibrary.addAssetsToAlbumAsync(rest, album, true);
+    onProgress(++done, total);
+    for (let i = 0; i < rest.length; i += COPY_AT_ONCE) {
+      const part = rest.slice(i, i + COPY_AT_ONCE);
+      await MediaLibrary.addAssetsToAlbumAsync(part, album, true);
+      onProgress((done += part.length), total);
+    }
     ids.push(album.id);
   }
   return ids;

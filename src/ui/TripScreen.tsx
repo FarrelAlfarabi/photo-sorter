@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { runJob } from "../app/job";
 import { leftOutText, sortTrip, type SortTripResult } from "../app/sortTrip";
 import { albumPlan } from "../core/albums";
 import type { CleanupPlan } from "../core/cleanup";
 import { movePhoto, NOT_SURE } from "../core/groups";
 import type { PhotoMeta } from "../core/types";
+import { askNotifications, jobPhone } from "../device/jobPhone";
 import { createAlbums, removeAlbums } from "../device/scan";
 import { parseGroups } from "../phoneAi/match";
 import type { PhoneSorter } from "../phoneAi/runSort";
@@ -50,15 +52,16 @@ export function TripScreen(p: Props) {
     setMadeAlbums([]);
     setWorking("Getting ready...");
     try {
-      const out = await sortTrip({
-        request,
-        photos: p.photos,
-        cleanup: p.cleanup,
-        uris: p.uris,
-        sorter: p.sorter,
-        tzOffsetMinutes: p.tz,
-        onProgress: (d, t) => setWorking(`Reading photo ${d} of ${t}`),
-      });
+      await askNotifications();
+      const job = {
+        title: "Sorting photos",
+        doneTitle: "Photos sorted",
+        doneText: () => `${p.title} is ready. Open the app to see the groups.`,
+        onProgress: (d: number, t: number) => setWorking(`Reading photo ${d} of ${t}`),
+      };
+      const out = await runJob(jobPhone, job, (onProgress) =>
+        sortTrip({ request, photos: p.photos, cleanup: p.cleanup, uris: p.uris, sorter: p.sorter, tzOffsetMinutes: p.tz, onProgress }),
+      );
       setResult(out);
       setSortedBy(request);
     } catch (e) {
@@ -81,7 +84,13 @@ export function TripScreen(p: Props) {
     const plan = albumPlan(p.title, result.groups, { skip: [NOT_SURE] });
     try {
       setWorking("Creating albums...");
-      const ids = await createAlbums(plan);
+      const job = {
+        title: "Creating albums",
+        doneTitle: "Albums created",
+        doneText: (ids: string[]) => `${ids.length} album${ids.length === 1 ? "" : "s"} made for ${p.title}.`,
+        onProgress: (d: number, t: number) => setWorking(`Copying photo ${d} of ${t}`),
+      };
+      const ids = await runJob(jobPhone, job, (onProgress) => createAlbums(plan, onProgress));
       setMadeAlbums(ids);
       Alert.alert("Albums created", `${ids.length} albums made. Your photos were copied, not moved. Tap Undo to remove them.`);
     } catch {

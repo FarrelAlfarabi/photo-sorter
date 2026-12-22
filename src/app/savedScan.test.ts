@@ -75,7 +75,7 @@ describe("the last scan", () => {
     expect(await createSavedScan(full).load(all)).toBeNull();
     const d = disk();
     await createSavedScan(d).save(scan);
-    for (const k of d.data.keys()) d.data.set(k, "{oops");
+    for (const k of d.data.keys()) if (k.includes("v1.")) d.data.set(k, "{oops");
     expect(await createSavedScan(d).load(all)).toBeNull();
   });
 });
