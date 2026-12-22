@@ -48,7 +48,7 @@ export async function sortTrip(inp: SortTripInput): Promise<SortTripResult> {
 
 /** Shared pictures lose their real date, and Android then gives the date they were saved. So that date is not used. */
 function toPhonePhoto(p: PhotoMeta, uri: string): PhonePhoto {
-  if (p.hasCameraExif === false) return { id: p.id, uri };
+  if (p.hasCameraExif === false || p.roughTime) return { id: p.id, uri };
   const place = p.lat !== undefined && p.lon !== undefined ? { lat: p.lat, lon: p.lon } : {};
   return { id: p.id, uri, moment: { takenAt: p.takenAt, ...place } };
 }

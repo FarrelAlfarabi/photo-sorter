@@ -6,7 +6,7 @@ import jpeg from "jpeg-js";
 import { analyseGray } from "../core/analysis";
 import { collectPhotos } from "../core/ownAlbums";
 import type { PhotoAnalysis, PhotoMeta } from "../core/types";
-import { base64ToBytes, rgbaToGray, toPhotoMeta } from "./convert";
+import { base64ToBytes, newestFirst, rgbaToGray, toPhotoMeta } from "./convert";
 import { loadOwnAlbums, rememberAlbum } from "./storage";
 
 const W = 180;
@@ -26,14 +26,16 @@ export async function ensurePermission(): Promise<boolean> {
 
 /** The newest photos, without the copies in albums this app made. */
 export async function latestAssets(limit: number): Promise<MediaLibrary.Asset[]> {
-  const readPage = (after?: string) =>
-    MediaLibrary.getAssetsAsync({
-      first: Math.min(limit, 500),
-      after,
-      mediaType: "photo",
-      sortBy: [[MediaLibrary.SortBy.creationTime, false]],
-    });
-  return collectPhotos(readPage, limit, new Set(await loadOwnAlbums()));
+  const own = new Set(await loadOwnAlbums());
+  const newestBy = (time: MediaLibrary.SortByKey) =>
+    collectPhotos(
+      (after) => MediaLibrary.getAssetsAsync({ first: Math.min(limit, 500), after, mediaType: "photo", sortBy: [[time, false]] }),
+      limit,
+      own,
+    );
+  // Android lists photos without a capture time last, so ask by file date as well or they would be missed.
+  const { creationTime, modificationTime } = MediaLibrary.SortBy;
+  return newestFirst([...(await newestBy(creationTime)), ...(await newestBy(modificationTime))], limit);
 }
 
 /** Reads the most recent `limit` photos and works out time, place, hash and sharpness for each. */

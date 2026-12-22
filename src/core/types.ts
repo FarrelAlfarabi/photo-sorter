@@ -2,6 +2,8 @@ export interface PhotoMeta {
   id: string;
   /** Capture time, milliseconds since epoch. */
   takenAt: number;
+  /** True when no capture time was saved, so `takenAt` is a guess. Good enough for trips and days, not for "taken seconds apart". */
+  roughTime?: true;
   lat?: number;
   lon?: number;
   width: number;

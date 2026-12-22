@@ -14,7 +14,7 @@ describe("rgbaToGray", () => {
 });
 
 describe("toPhotoMeta", () => {
-  const asset = { id: "1", filename: "IMG_1.jpg", width: 4000, height: 3000, creationTime: 1_700_000_000_000 };
+  const asset = { id: "1", filename: "IMG_1.jpg", width: 4000, height: 3000, creationTime: 1_700_000_000_000, modificationTime: 1_700_000_000_000 };
 
   it("copies the basics", () => {
     expect(toPhotoMeta(asset, {})).toEqual({

@@ -57,7 +57,8 @@ export function buildCleanupPlan(
     analysis[p.id].sharpness < blurThreshold || analysis[p.id].crispness < crispThreshold;
   // Plain pictures (sky, sunset, night) have similar hashes, so a loose match only counts within one burst.
   const sameShot = (a: PhotoMeta, b: PhotoMeta) => {
-    const limit = Math.abs(a.takenAt - b.takenAt) <= burstMs ? maxBurstDistance : maxDistance;
+    const oneBurst = !a.roughTime && !b.roughTime && Math.abs(a.takenAt - b.takenAt) <= burstMs;
+    const limit = oneBurst ? maxBurstDistance : maxDistance;
     return hammingDistance(analysis[a.id].hash, analysis[b.id].hash) <= limit;
   };
 
