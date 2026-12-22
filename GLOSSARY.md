@@ -1,6 +1,11 @@
 # Glossary
 
-- **Trip**: a run of photos with no gap over 48 hours and no jump over 100 km between them.
+- **Trip**: a time the user was away from their usual area, shown by the places saved in their photos. Without saved places nothing is called a trip. _Avoid_: calling any run of dates a trip.
+- **Usual area**: where the user normally is, such as home or work. _Avoid_: home, because a user can have more than one.
+- **Everyday photos**: photos that belong to no trip. They can still be sorted.
+- **Group**: photos that match one part of a request. A photo is in one group only.
+- **Album**: a group saved in the phone's gallery. _Avoid_: folder.
+- **Remove**: put a photo in the phone's trash, where it can still be brought back for a while. _Avoid_: delete, which means gone for good.
 - **Burst**: photos of the same shot: copies (hash distance 3 bits or less), or taken within 10 seconds of each other and 12 bits or less. One is the best shot.
 - **Best shot**: the sharpest photo in a burst.
 - **Cut**: a photo the app suggests removing: blurry, screenshot, or duplicate. Always a suggestion, never automatic.
@@ -11,6 +16,8 @@
 - **Left out**: photos the clean up suggests removing. They go in no group and no album, and the result screen says how many.
 - **Wrong-cut rate**: share of good photos wrongly suggested for removal. The hard test gate.
 - **Catch rate**: share of real junk the app found.
+- **Placed right**: share of the photos put in a group that belong there. The more important of the two sorting scores. Target 95%.
+- **Found**: share of the photos that belong in a group that were put there. Target 85%.
 - **Request**: what the user types to sort a trip, e.g. "food, views, selfies".
 - **Not sure**: group for photos the sort could not place or could not open.
 - **Phone model**: the small picture model shipped inside the app (TinyCLIP). Runs on the phone, uploads nothing.
