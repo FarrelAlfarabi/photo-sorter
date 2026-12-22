@@ -55,7 +55,7 @@ export function createSavedScan(storage: Storage) {
         for (let i = 0; i < parts; i++) text += (await storage.getItem(partKey(i))) ?? "";
         const scan = JSON.parse(text) as SavedScan;
         const there = await stillThere(scan.photos.map((p) => p.id));
-        return there.size ? only(scan, there) : null;
+        return there.size ? withoutPhotos(scan, new Set(scan.photos.flatMap((p) => (there.has(p.id) ? [] : [p.id])))) : null;
       } catch {
         return null;
       }
@@ -63,18 +63,21 @@ export function createSavedScan(storage: Storage) {
   };
 }
 
-function only(scan: SavedScan, there: ReadonlySet<string>): SavedScan {
+/** The same scan after these photos were removed from the phone. */
+export function withoutPhotos<S extends SavedScan>(scan: S, gone: ReadonlySet<string>): S {
+  const { choice, plan } = scan;
   return {
     ...scan,
-    photos: scan.photos.filter((p) => there.has(p.id)),
-    uris: Object.fromEntries(Object.entries(scan.uris).filter(([id]) => there.has(id))),
+    choice: choice.kind === "picked" ? { kind: "picked", ids: choice.ids.filter((id) => !gone.has(id)) } : choice,
+    photos: scan.photos.filter((p) => !gone.has(p.id)),
+    uris: Object.fromEntries(Object.entries(scan.uris).filter(([id]) => !gone.has(id))),
     plan: {
-      ...scan.plan,
+      ...plan,
       // A copy is only junk as long as the photo it copies is there.
-      cuts: scan.plan.cuts.filter((c) => there.has(c.id) && (c.keptId === undefined || there.has(c.keptId))),
-      bursts: scan.plan.bursts
-        .filter((b) => there.has(b.bestId))
-        .map((b) => ({ ...b, ids: b.ids.filter((id) => there.has(id)) }))
+      cuts: plan.cuts.filter((c) => !gone.has(c.id) && !gone.has(c.keptId ?? "")),
+      bursts: plan.bursts
+        .filter((b) => !gone.has(b.bestId))
+        .map((b) => ({ ...b, ids: b.ids.filter((id) => !gone.has(id)) }))
         .filter((b) => b.ids.length > 1),
     },
   };

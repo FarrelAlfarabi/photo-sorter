@@ -2,6 +2,7 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, BackHandler, View } from "react-native";
 import { runJob } from "./src/app/job";
+import { withoutPhotos } from "./src/app/savedScan";
 import { buildCleanupPlan, type CleanupPlan } from "./src/core/cleanup";
 import { isReady, lastDays, type Choice, type Found } from "./src/core/choice";
 import { toggleKept, withoutKept, type Kept } from "./src/core/review";
@@ -189,11 +190,16 @@ export default function App() {
     try {
       const gone = new Set(await removePhotos(ids));
       if (!gone.size) return;
-      choose(choice.kind === "picked" ? { kind: "picked", ids: choice.ids.filter((id) => !gone.has(id)) } : choice);
+      const left = withoutPhotos({ ...scan, choice }, gone);
+      setChoice(left.choice);
+      setScan(left);
+      const { photos, uris, notes, plan } = left;
+      if (photos.length) lastScan.save({ choice: left.choice, photos, uris, notes, plan });
+      else lastScan.clear();
       setRoute({ name: "home" });
       Alert.alert(
         "Moved to the trash",
-        `${gone.size} photo${gone.size === 1 ? "" : "s"} moved. Android keeps them for about 30 days, so you can still get them back in your gallery app. The space comes back after that. Scan again to sort the rest.`,
+        `${gone.size} photo${gone.size === 1 ? "" : "s"} moved. Android keeps them for about 30 days, so you can still get them back in your gallery app. The space comes back after that. The rest of your scan is still here.`,
       );
     } catch (e) {
       Alert.alert("Could not remove", e instanceof Error ? e.message : String(e));
