@@ -11,7 +11,7 @@ Source: the Trip Cleanup Edge and Test Plan page (https://claude.ai/artifact/3io
 - score: wrong-cut rate and catch rate against the gates below
 - offline: no internet permission, no server or ad library, no code that calls a server
 - phoneAi: request reading, translation, matching, people, neighbours, learning, speed report
-- app: groups, albums, review, sort flow, removed photos go to the trash and are never deleted for good
+- app: long jobs and their notification, the saved scan, groups, albums, review, sort flow, removed photos go to the trash and are never deleted for good
 
 ## Manual, on a real Android phone
 1. Build a labelled set of about 300 consented photos (keep or cut, trip, day, best of burst).
