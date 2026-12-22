@@ -13,7 +13,8 @@ interface Props {
   uris: Record<string, string>;
   onToggle(id: string): void;
   onBack(): void;
-  onRemove(): void;
+  /** Left out on phones without a trash. */
+  onRemove?(): void;
 }
 
 const COLUMNS = 3;
@@ -41,7 +42,11 @@ export function ReviewScreen(p: Props) {
               <Text style={s.back}>‹ Back</Text>
             </Pressable>
             <Text style={s.title}>Suggested junk</Text>
-            <Text style={s.body}>Only ticked photos are removed. Tap a photo to keep it. Android will ask you to confirm too.</Text>
+            <Text style={s.body}>
+              {p.onRemove
+                ? "Only ticked photos move to your phone's trash, where Android keeps them for about 30 days. Tap a photo to keep it. Android will ask you to confirm too."
+                : "Ticked photos are left out when you sort. Tap a photo to keep it. This phone's Android has no trash, so the app does not remove photos here."}
+            </Text>
           </View>
         }
         renderItem={({ item: { reason, ids, from, all } }) => (
@@ -70,14 +75,16 @@ export function ReviewScreen(p: Props) {
           </View>
         )}
       />
-      <View style={s.foot}>
-        <Button
-          label={count ? `Remove ${count} ticked photo${count === 1 ? "" : "s"}` : "Nothing ticked"}
-          kind="danger"
-          onPress={p.onRemove}
-          disabled={!count}
-        />
-      </View>
+      {p.onRemove && (
+        <View style={s.foot}>
+          <Button
+            label={count ? `Move ${count} photo${count === 1 ? "" : "s"} to the trash` : "Nothing ticked"}
+            kind="danger"
+            onPress={p.onRemove}
+            disabled={!count}
+          />
+        </View>
+      )}
     </View>
   );
 }

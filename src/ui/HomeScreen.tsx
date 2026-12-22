@@ -99,7 +99,7 @@ export function HomeScreen(p: Props) {
             {!p.sets.trips.length && (
               <Text style={s.body}>
                 {p.sets.hasPlaces
-                  ? "No clear trip found. A trip is at least 6 hours and 5 photos, more than 50 km from the places you usually are."
+                  ? "No clear trip found. A trip is at least 6 hours and 5 photos, more than 50 km from your usual area. The app learns your usual area from the dates you chose, so include some weeks at home. If these dates are one trip, use \"All of these photos\" above."
                   : "These photos have no place saved, so the app cannot tell which ones are trips. Turn on location in your camera app for new photos. For old ones, choose the dates above."}
               </Text>
             )}

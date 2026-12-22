@@ -15,7 +15,9 @@ import android.media.ExifInterface
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
+import expo.modules.kotlin.activityresult.AppContextActivityResultLauncher
 import expo.modules.kotlin.exception.Exceptions
+import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.nio.FloatBuffer
@@ -43,6 +45,7 @@ class PhoneAiModule : Module() {
   private var imageModel: OrtSession? = null
   private var textModel: OrtSession? = null
   private var peopleModel: OrtSession? = null
+  private lateinit var askTrash: AppContextActivityResultLauncher<ArrayList<String>, Boolean>
 
   override fun definition() = ModuleDefinition {
     Name("PhoneAi")
@@ -94,6 +97,14 @@ class PhoneAiModule : Module() {
     }
 
     AsyncFunction("battery") { readBattery() }
+
+    Constant("hasTrash") { Build.VERSION.SDK_INT >= Build.VERSION_CODES.R }
+
+    RegisterActivityContracts {
+      askTrash = registerForActivityResult(TrashContract(this@PhoneAiModule))
+    }
+
+    AsyncFunction("trash") Coroutine { ids: List<String> -> askTrash.launch(ArrayList(ids)) }
 
     OnDestroy {
       imageModel?.close()

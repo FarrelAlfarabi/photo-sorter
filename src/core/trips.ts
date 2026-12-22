@@ -34,6 +34,8 @@ const AREA_KM = 30;
 const AWAY_KM = 50;
 /** Photos must show the user in one area over at least this long before it counts as home. */
 const HOME_SPAN = 14 * DAY;
+/** One stay without leaving could be a long trip, unless it is at least this long. */
+const LONG_STAY = 60 * DAY;
 /** Coming back this many separate times makes a place usual too. */
 const USUAL_VISITS = 3;
 const VISIT_GAP = 4 * DAY;
@@ -66,6 +68,9 @@ function usualPlaces(located: (PhotoMeta & Place)[]): Place[] {
 
   const home = areas.reduce((best, a) => (a.days.length > (best?.days.length ?? 0) ? a : best), areas[0]);
   if (!home || span(home.days) < HOME_SPAN) return [];
+  const [first, last] = [home.days[0], home.days[home.days.length - 1]];
+  const cameBack = spots.some((o) => o.day > first && o.day < last && !near(home.spot, o, AWAY_KM));
+  if (!cameBack && span(home.days) < LONG_STAY) return [];
   return [home, ...areas.filter((a) => visits(a.days) >= USUAL_VISITS)].map((a) => a.spot);
 }
 

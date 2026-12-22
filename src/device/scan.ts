@@ -5,9 +5,11 @@ import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import jpeg from "jpeg-js";
 import { analyseGray } from "../core/analysis";
 import { newestPhotos, photosFor, type Library } from "../app/choosePhotos";
+import { moveToTrash } from "../app/trash";
 import type { Choice, Found } from "../core/choice";
 import type { PhotoAnalysis, PhotoMeta } from "../core/types";
 import { base64ToBytes, rgbaToGray, toPhotoMeta, whenTaken } from "./convert";
+import { phoneModel } from "./phoneModel";
 import { loadOwnAlbums, rememberAlbum } from "./storage";
 
 const W = 180;
@@ -164,6 +166,9 @@ export async function removeAlbums(albumIds: string[]): Promise<boolean> {
 }
 
 /** Android asks the user to confirm. Returns false if they decline. */
-export async function deletePhotos(assetIds: string[]): Promise<boolean> {
-  return MediaLibrary.deleteAssetsAsync(assetIds);
-}
+/** Older phones have no trash, and there the app offers no removal at all. */
+export const canRemove = phoneModel?.hasTrash ?? false;
+
+/** Returns the photos that went to the trash. */
+export const removePhotos = (ids: string[]): Promise<string[]> =>
+  moveToTrash(ids, (part) => phoneModel?.trash(part) ?? Promise.resolve(false));

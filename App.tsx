@@ -8,7 +8,7 @@ import { photoSets, type PhotoSet } from "./src/core/trips";
 import type { PhotoMeta } from "./src/core/types";
 import { phoneModel } from "./src/device/phoneModel";
 import { corrections, loadKept, loadNotTrips, loadScanSpeed, saveKept, saveNotTrips, saveScanSpeed, type TimeSpan } from "./src/device/storage";
-import { askAccess, countChosen, deletePhotos, photoAccess, scanLibrary, selectMorePhotos, type Access } from "./src/device/scan";
+import { askAccess, canRemove, countChosen, photoAccess, removePhotos, scanLibrary, selectMorePhotos, type Access } from "./src/device/scan";
 import { createPhoneSorter } from "./src/phoneAi/runSort";
 import { HomeScreen } from "./src/ui/HomeScreen";
 import { PhoneAiScreen } from "./src/ui/PhoneAiScreen";
@@ -158,10 +158,17 @@ export default function App() {
   async function removeJunk() {
     if (!scan) return;
     const ids = withoutKept(scan.plan, scan.kept).cuts.map((c) => c.id);
-    if (await deletePhotos(ids)) {
-      choose(choice.kind === "picked" ? { kind: "picked", ids: choice.ids.filter((id) => !ids.includes(id)) } : choice);
+    try {
+      const gone = new Set(await removePhotos(ids));
+      if (!gone.size) return;
+      choose(choice.kind === "picked" ? { kind: "picked", ids: choice.ids.filter((id) => !gone.has(id)) } : choice);
       setRoute({ name: "home" });
-      Alert.alert("Removed", "Scan again to see your cleaned-up trips.");
+      Alert.alert(
+        "Moved to the trash",
+        `${gone.size} photo${gone.size === 1 ? "" : "s"} moved. Android keeps them for about 30 days, so you can still get them back in your gallery app. The space comes back after that. Scan again to sort the rest.`,
+      );
+    } catch (e) {
+      Alert.alert("Could not remove", e instanceof Error ? e.message : String(e));
     }
   }
 
@@ -189,7 +196,7 @@ export default function App() {
         uris={scan.uris}
         onToggle={toggle}
         onBack={() => setRoute({ name: "home" })}
-        onRemove={removeJunk}
+        onRemove={canRemove ? removeJunk : undefined}
       />
     );
   } else if (route.name === "phone-ai") {
