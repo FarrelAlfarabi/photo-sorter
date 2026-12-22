@@ -14,7 +14,7 @@ describe("what the app knows without running the word model", () => {
     expect(known.word("Food")).toEqual(known.word("food"));
   });
   it("gives vectors of length 1 that make sense", () => {
-    const dot = (a: string, b: string) => known.word(a)!.reduce((sum, x, i) => sum + x * known.word(b)![i], 0);
+    const dot = (a: string, b: string) => Array.from(known.word(a)!).reduce((sum, x, i) => sum + x * known.word(b)![i], 0);
     expect(dot("food", "food")).toBeCloseTo(1, 4);
     expect(dot("beach", "a beach")).toBeGreaterThan(dot("beach", "food"));
   });

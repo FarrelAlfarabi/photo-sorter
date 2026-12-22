@@ -114,7 +114,7 @@ describe("createPhoneSorter", () => {
     it("never hides a photo the user placed", async () => {
       const corrections = createCorrections({ getItem: async () => null, setItem: async () => undefined });
       await corrections.add({ photoId: "b", vector: null, from: null, to: "food" });
-      expect((await sort([at("a"), at("b")], corrections)).groups[0].photoIds).toEqual(["a", "b"]);
+      expect((await sort([at("a"), at("b")], corrections)).groups).toEqual([{ name: "food", photoIds: ["b"] }]);
     });
     it("leaves Not sure as it is", async () => {
       const r = await createPhoneSorter(fake({ imageVector: async () => [0, 0, 1] }).model, now, undefined, none).sort("food", [at("a"), at("b")]);

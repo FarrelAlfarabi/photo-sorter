@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { averageUnit, matchPhotos, parseGroups, promptsFor, type WordGroup } from "./match";
+import { averageUnit, matchPhotos as match, parseGroups, promptsFor, type WordGroup } from "./match";
 
+const matchPhotos = (...args: Parameters<typeof match>) => match(...args).groups;
 const f = (...n: number[]) => Float32Array.from(n);
 
 describe("parseGroups", () => {

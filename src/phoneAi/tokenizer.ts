@@ -1,83 +1,64 @@
-import merges from "./merges.json";
+import table from "./pieces.json";
 
-// CLIP's word splitter: turns typed text into the numbers the model reads. Checked against the official one in the tests.
-const START = 49406;
-const END = 49407;
-const MAX = 77;
-const WORDS = /'s|'t|'re|'ve|'m|'ll|'d|\p{L}+|\p{N}|[^\s\p{L}\p{N}]+/gu;
+// SigLIP's word splitter: turns typed text into the numbers the model reads. Checked against the official one in the tests.
+// It cuts the text into known pieces so that the total score is highest (SentencePiece, "unigram").
+const END = 1; // Also fills up the rest: the model was trained on exactly LENGTH numbers.
+const LENGTH = 64;
+const SPACE = "▁";
+const PUNCTUATION = /[!-/:-@[-`{-~]/g;
+/** A letter that is in no piece is written as its bytes, at a price that makes this the last choice. */
+const BYTES_PRICE = -10;
 
-/** Printable stand-ins for the 256 byte values, in the order the model's word list uses. */
-function byteChars(): { byByte: string[]; inOrder: string[] } {
-  const byByte: string[] = [];
-  const inOrder: string[] = [];
-  const printable = (b: number) => (b >= 33 && b <= 126) || (b >= 161 && b <= 172) || (b >= 174 && b <= 255);
-  for (let b = 0; b < 256; b++) if (printable(b)) inOrder.push((byByte[b] = String.fromCharCode(b)));
-  let extra = 256;
-  for (let b = 0; b < 256; b++) if (!printable(b)) inOrder.push((byByte[b] = String.fromCharCode(extra++)));
-  return { byByte, inOrder };
-}
-
-interface Tables {
-  byByte: string[];
+interface Pieces {
   ids: Map<string, number>;
-  rank: Map<string, number>;
+  scores: number[];
+  longest: number;
+  worst: number;
 }
-let tables: Tables | null = null;
+let pieces: Pieces | null = null;
 
-function getTables(): Tables {
-  if (tables) return tables;
-  const { byByte, inOrder } = byteChars();
+function getPieces(): Pieces {
+  if (pieces) return pieces;
   const ids = new Map<string, number>();
-  const rank = new Map<string, number>();
-  for (const c of inOrder) ids.set(c, ids.size);
-  for (const c of inOrder) ids.set(c + "</w>", ids.size);
-  let next = ids.size;
-  (merges as string[]).forEach((m, i) => {
-    rank.set(m, i);
-    ids.set(m.replace(" ", ""), next++);
+  let longest = 1;
+  table.pieces.forEach((p, i) => {
+    if (/^<.+>$|^<\/s>$/.test(p)) return; // Bytes and markers never match typed text.
+    ids.set(p, i);
+    longest = Math.max(longest, [...p].length);
   });
-  return (tables = { byByte, ids, rank });
+  return (pieces = { ids, scores: table.scores, longest, worst: Math.min(...table.scores) });
 }
 
-function utf8(text: string): number[] {
-  const out: number[] = [];
-  for (const ch of text) {
-    const c = ch.codePointAt(0)!;
-    if (c < 0x80) out.push(c);
-    else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 63));
-    else if (c < 0x10000) out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
-    else out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
-  }
-  return out;
+function utf8(ch: string): number[] {
+  const c = ch.codePointAt(0)!;
+  if (c < 0x80) return [c];
+  if (c < 0x800) return [0xc0 | (c >> 6), 0x80 | (c & 63)];
+  if (c < 0x10000) return [0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63)];
+  return [0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63)];
 }
+const FIRST_BYTE = table.pieces.indexOf("<0x00>");
 
-function wordIds(word: string, { byByte, ids, rank }: Tables): number[] {
-  let parts = utf8(word).map((b) => byByte[b]);
-  parts[parts.length - 1] += "</w>";
-  while (parts.length > 1) {
-    let best = Infinity;
-    let pair = "";
-    for (let i = 0; i + 1 < parts.length; i++) {
-      const r = rank.get(`${parts[i]} ${parts[i + 1]}`);
-      if (r !== undefined && r < best) {
-        best = r;
-        pair = `${parts[i]} ${parts[i + 1]}`;
-      }
+function split(text: string): number[] {
+  const { ids, scores, longest, worst } = getPieces();
+  const chars = [...text];
+  const best: { score: number; from: number; ids: number[] }[] = [{ score: 0, from: 0, ids: [] }];
+  for (let end = 1; end <= chars.length; end++) {
+    const ch = chars[end - 1];
+    best[end] = { score: best[end - 1].score + worst + BYTES_PRICE, from: end - 1, ids: utf8(ch).map((b) => FIRST_BYTE + b) };
+    for (let from = Math.max(0, end - longest); from < end; from++) {
+      const id = ids.get(chars.slice(from, end).join(""));
+      if (id === undefined) continue;
+      const score = best[from].score + scores[id];
+      if (score > best[end].score) best[end] = { score, from, ids: [id] };
     }
-    if (best === Infinity) break;
-    const joined: string[] = [];
-    for (let i = 0; i < parts.length; i++) {
-      if (i + 1 < parts.length && `${parts[i]} ${parts[i + 1]}` === pair) joined.push(parts[i] + parts[++i]);
-      else joined.push(parts[i]);
-    }
-    parts = joined;
   }
-  return parts.map((p) => ids.get(p)!);
+  const out: number[][] = [];
+  for (let at = chars.length; at > 0; at = best[at].from) out.push(best[at].ids);
+  return out.reverse().flat();
 }
 
 export function tokenize(text: string): number[] {
-  const t = getTables();
-  const words = text.normalize("NFC").toLowerCase().match(WORDS) ?? [];
-  const body = words.flatMap((w) => wordIds(w, t)).slice(0, MAX - 2);
-  return [START, ...body, END];
+  const clean = text.normalize("NFKC").toLowerCase().replace(PUNCTUATION, "").replace(/\s+/g, " ").trim();
+  const body = clean ? split(SPACE + clean.replace(/ /g, SPACE)).slice(0, LENGTH - 1) : [];
+  return [...body, ...Array<number>(LENGTH - body.length).fill(END)];
 }

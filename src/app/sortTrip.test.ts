@@ -95,7 +95,7 @@ describe("sortTrip", () => {
 
 describe("leftOutText", () => {
   it("says what was left out and that nothing was deleted", () => {
-    expect(leftOutText({ duplicate: 3, blurry: 1, screenshot: 2 })).toBe(
+    expect(leftOutText({ duplicate: 3, blurry: 1, screenshot: 2, copy: 0 })).toBe(
       "Left out: 3 duplicates, 1 blurry photo, 2 screenshots. They are still on your phone.",
     );
   });
