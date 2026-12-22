@@ -26,7 +26,7 @@ function dayInName(filename: string): number | undefined {
   return date.getMonth() === month - 1 && date.getDate() === day ? date.getTime() : undefined;
 }
 
-function whenTaken(asset: AssetLike): { takenAt: number; roughTime?: true } {
+export function whenTaken(asset: AssetLike): { takenAt: number; roughTime?: true } {
   if (asset.creationTime > 0) return { takenAt: asset.creationTime };
   return { takenAt: dayInName(asset.filename) ?? asset.modificationTime, roughTime: true };
 }

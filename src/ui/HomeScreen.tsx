@@ -1,14 +1,24 @@
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { tripTitle } from "../core/albums";
-import type { Trip } from "../core/trips";
+import { isReady, type Choice, type SortableTrip } from "../core/choice";
 import type { CleanupPlan } from "../core/cleanup";
 import { Button } from "./Button";
+import { ChooseCard } from "./ChooseCard";
 import { s } from "./theme";
 
 interface Props {
   scanLimit: number;
   progress: string | null;
-  trips: Trip[] | null;
+  choice: Choice;
+  onChoice(choice: Choice): void;
+  onPick(): void;
+  /** Android only shows the app the photos the user selected. */
+  someOnly: boolean;
+  onSelectMore(): void;
+  /** Set when the choice held more photos than one scan can take. */
+  cutAt: number | null;
+  scanned: number | null;
+  trips: SortableTrip[] | null;
   plan: CleanupPlan | null;
   tz: number;
   onScan(): void;
@@ -22,17 +32,29 @@ interface Props {
 
 export function HomeScreen(p: Props) {
   const counts = p.plan?.cuts.reduce<Record<string, number>>((acc, c) => ({ ...acc, [c.reason]: (acc[c.reason] ?? 0) + 1 }), {}) ?? {};
-  const bigTrips = (p.trips ?? []).map((t, i) => ({ t, i })).filter(({ t }) => t.photoIds.length >= 5);
   return (
     <ScrollView contentContainerStyle={s.scroll}>
       <Text style={s.title}>Photo Sorter</Text>
       <Text style={s.body}>
-        Finds your trips, duplicates, blurry shots and screenshots in your latest {p.scanLimit} photos, then sorts each trip the way you ask.
+        Finds your trips, duplicates, blurry shots and screenshots in the photos you choose, then sorts each trip the way you ask.
       </Text>
       <Text style={s.small}>Everything runs on this phone. The app cannot use the internet, so your photos cannot leave it.</Text>
-      <Button label={p.progress ?? (p.trips ? "Scan again" : "Scan my photos")} onPress={p.onScan} disabled={p.progress !== null} />
+      <ChooseCard choice={p.choice} onChoice={p.onChoice} onPick={p.onPick} recentLimit={p.scanLimit} disabled={p.progress !== null} />
+      {p.someOnly && (
+        <View style={s.card}>
+          <Text style={s.body}>Android only lets this app see the photos you selected. Every choice above looks inside those.</Text>
+          <Button label="Select more photos" kind="ghost" onPress={p.onSelectMore} disabled={p.progress !== null} />
+        </View>
+      )}
+      <Button
+        label={p.progress ?? (p.trips ? "Scan again" : "Scan these photos")}
+        onPress={p.onScan}
+        disabled={p.progress !== null || !isReady(p.choice)}
+      />
+      {p.scanned === 0 && <Text style={s.body}>No photos found there. Nothing was scanned.</Text>}
+      {p.cutAt !== null && <Text style={s.body}>{`That is more than ${p.cutAt} photos, so only the newest ${p.cutAt} were scanned.`}</Text>}
 
-      {p.plan && (
+      {p.plan && p.scanned !== 0 && (
         <View style={s.card}>
           <Text style={s.h2}>Clean up</Text>
           <Text style={s.body}>
@@ -43,13 +65,13 @@ export function HomeScreen(p: Props) {
         </View>
       )}
 
-      {p.trips && (
+      {p.trips && p.scanned !== 0 && (
         <View style={s.card}>
-          <Text style={s.h2}>Trips ({bigTrips.length})</Text>
-          {bigTrips.length === 0 && <Text style={s.body}>No trips with 5 or more photos found.</Text>}
-          {bigTrips.map(({ t, i }) => (
-            <Pressable key={t.start} onPress={() => p.onOpenTrip(i)} accessibilityRole="button" style={{ paddingVertical: 8 }}>
-              <Text style={s.h3}>{tripTitle(t, p.tz)}</Text>
+          <Text style={s.h2}>Trips ({p.trips.filter((t) => !t.everything).length})</Text>
+          {p.trips.length === 0 && <Text style={s.body}>No trips with 5 or more photos found.</Text>}
+          {p.trips.map((t, i) => (
+            <Pressable key={i} onPress={() => p.onOpenTrip(i)} accessibilityRole="button" style={{ paddingVertical: 8 }}>
+              <Text style={s.h3}>{t.everything ? "All of them together" : tripTitle(t, p.tz)}</Text>
               <Text style={s.small}>{t.photoIds.length} photos · tap to sort</Text>
             </Pressable>
           ))}

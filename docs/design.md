@@ -3,17 +3,18 @@
 Edge: one tap turns a messy camera roll into clean trip albums. Then sort any trip by a plain request. Free, and everything runs on the phone.
 
 ## Flow
-1. **Scan.** Latest 500 photos. Time, GPS, fingerprint (dHash), sharpness and crispness for each. Copies in albums the app made are skipped.
-2. **Trips and junk.** Trips by time gap and place jump. Junk: screenshots, blurry, duplicates (sharpest of a burst kept).
-3. **Review.** Every suggestion is shown and ticked. The user can untick any of them, and the app remembers that. Only ticked photos are removed, and Android asks once more.
-4. **Sort a trip by request.** Ready made groups or typed words, English or common Indonesian.
+1. **Choose.** The latest 500 photos, a range of days, albums, or photos picked by hand (up to 2,000, newest first). `src/app/choosePhotos.ts` is the only place that decides, and nothing outside the choice is opened, sorted or suggested for removal. To find photos without a capture time in a range of days, it reads names and file dates, not pictures.
+2. **Scan.** Time, GPS, fingerprint (dHash), sharpness and crispness for each. Copies in albums the app made are skipped.
+3. **Trips and junk.** Trips by time gap and place jump. Junk: screenshots, blurry, duplicates (sharpest of a burst kept).
+4. **Review.** Every suggestion is shown and ticked. The user can untick any of them, and the app remembers that. Only ticked photos are removed, and Android asks once more.
+5. **Sort a trip by request.** Ready made groups or typed words, English or common Indonesian.
    - "By day" uses the time only.
    - TinyCLIP compares each photo with each group. A group must clearly beat 60 everyday words, or the photo goes to Not sure.
    - YOLOX-Nano decides if there are people in the photo. It only runs when the request asks for people.
    - An unclear photo can take the group of the photos taken within 5 minutes and 200 m, if most agree and it nearly fits.
    - Junk goes in no group. The result says how many photos were left out.
-5. **Fix mistakes.** Tap a photo, pick the right group. That photo stays there next time, and photos that look much like it are pulled the same way. Saved on the phone, can be reset on the home screen.
-6. **Albums.** One album per group, photos copied (never moved). Undo removes the albums the app made.
+6. **Fix mistakes.** Tap a photo, pick the right group. That photo stays there next time, and photos that look much like it are pulled the same way. Saved on the phone, can be reset on the home screen.
+7. **Albums.** One album per group, photos copied (never moved). Undo removes the albums the app made.
 
 ## Privacy
 The app has no internet permission, so Android itself blocks any upload. No accounts, server, ads or tracking.

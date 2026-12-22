@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import { Pressable, ScrollView, Share, Text, TextInput, View } from "react-native";
+import type { Choice } from "../core/choice";
 import type { Group } from "../core/groups";
-import { latestPhotos, phoneModel } from "../device/phoneModel";
-import { ensurePermission } from "../device/scan";
+import { chosenPhotos, phoneModel } from "../device/phoneModel";
+import { askAccess } from "../device/scan";
 import { createPhoneSorter } from "../phoneAi/runSort";
 import { speedReport } from "../phoneAi/speed";
 import { Button } from "./Button";
@@ -12,8 +13,8 @@ import { s } from "./theme";
 const COUNTS = [20, 100, 300];
 const EXAMPLES = ["food, beach, selfies", "food and drinks, mountains, city, animals", "orang, makanan, pantai"];
 
-/** Test screen: sorts recent photos with the model inside the app and shows how long it took. */
-export function PhoneAiScreen({ onBack }: { onBack(): void }) {
+/** Test screen: sorts the chosen photos with the model inside the app and shows how long it took. */
+export function PhoneAiScreen({ choice, onBack }: { choice: Choice; onBack(): void }) {
   const sorter = useMemo(() => (phoneModel ? createPhoneSorter(phoneModel, () => performance.now()) : null), []);
   const [request, setRequest] = useState(EXAMPLES[0]);
   const [count, setCount] = useState(100);
@@ -27,8 +28,8 @@ export function PhoneAiScreen({ onBack }: { onBack(): void }) {
     setDone(null);
     setWorking("Starting the model...");
     try {
-      if (!(await ensurePermission())) throw new Error("Allow photo access so the app can read your photos on this phone.");
-      const photos = await latestPhotos(count);
+      if ((await askAccess()) === "none") throw new Error("Allow photo access so the app can read your photos on this phone.");
+      const photos = await chosenPhotos(choice, count);
       const { groups, speed } = await sorter.sort(request, photos, (d, t) => {
         if (d % 5 === 0 || d === t) setWorking(`Reading photo ${d} of ${t}`);
       });
@@ -46,7 +47,7 @@ export function PhoneAiScreen({ onBack }: { onBack(): void }) {
         <Text style={s.back}>‹ Home</Text>
       </Pressable>
       <Text style={s.title}>Speed test</Text>
-      <Text style={s.body}>Sorts your latest photos and shows how long it took. For a battery number, unplug the phone first.</Text>
+      <Text style={s.body}>Sorts the photos you chose on the first screen, newest first, and shows how long it took. For a battery number, unplug the phone first.</Text>
       {!sorter && <Text style={s.body}>The phone model is missing from this build. Install the Android test build.</Text>}
 
       <View style={s.card}>

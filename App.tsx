@@ -3,31 +3,35 @@ import { useEffect, useMemo, useState } from "react";
 import { Alert, BackHandler, View } from "react-native";
 import { tripTitle } from "./src/core/albums";
 import { buildCleanupPlan, type CleanupPlan } from "./src/core/cleanup";
+import { RECENT, sortableTrips, type Choice, type SortableTrip } from "./src/core/choice";
 import { toggleKept, withoutKept, type Kept } from "./src/core/review";
-import { groupIntoTrips, type Trip } from "./src/core/trips";
 import type { PhotoMeta } from "./src/core/types";
 import { phoneModel } from "./src/device/phoneModel";
 import { corrections, loadKept, saveKept } from "./src/device/storage";
-import { deletePhotos, ensurePermission, scanLibrary } from "./src/device/scan";
+import { askAccess, deletePhotos, photoAccess, scanLibrary, selectMorePhotos } from "./src/device/scan";
 import { createPhoneSorter } from "./src/phoneAi/runSort";
 import { HomeScreen } from "./src/ui/HomeScreen";
 import { PhoneAiScreen } from "./src/ui/PhoneAiScreen";
+import { PickScreen } from "./src/ui/PickScreen";
 import { ReviewScreen } from "./src/ui/ReviewScreen";
 import { TripScreen } from "./src/ui/TripScreen";
 import { s } from "./src/ui/theme";
 
-const SCAN_LIMIT = 500;
+const RECENT_LIMIT = 500;
+/** For a choice of dates, albums or picked photos. */
+const CHOSEN_LIMIT = 2000;
 
 interface Scan {
   photos: PhotoMeta[];
   uris: Record<string, string>;
-  trips: Trip[];
+  trips: SortableTrip[];
+  more: boolean;
   /** All suggestions, also the ones the user unticked. */
   plan: CleanupPlan;
   kept: Kept;
 }
 
-type Route = { name: "home" } | { name: "trip"; index: number } | { name: "review" } | { name: "phone-ai" };
+type Route = { name: "home" } | { name: "trip"; index: number } | { name: "review" } | { name: "phone-ai" } | { name: "pick" };
 
 export default function App() {
   // One sorter for the whole app, so a photo is read once however often a trip is sorted.
@@ -36,6 +40,9 @@ export default function App() {
   const [route, setRoute] = useState<Route>({ name: "home" });
   const [progress, setProgress] = useState<string | null>(null);
   const [scan, setScan] = useState<Scan | null>(null);
+  const [choice, setChoice] = useState<Choice>(RECENT);
+  const [someOnly, setSomeOnly] = useState(false);
+  const limit = choice.kind === "recent" ? RECENT_LIMIT : CHOSEN_LIMIT;
 
   const [learned, setLearned] = useState(0);
   useEffect(() => {
@@ -57,15 +64,42 @@ export default function App() {
     return () => sub.remove();
   }, [route]);
 
+  useEffect(() => {
+    photoAccess().then((a) => setSomeOnly(a === "some"));
+  }, []);
+
+  /** An old scan may hold photos that are not in the new choice, so it goes. */
+  function choose(next: Choice) {
+    setChoice(next);
+    setScan(null);
+  }
+
+  async function allowed(): Promise<boolean> {
+    const access = await askAccess();
+    setSomeOnly(access === "some");
+    if (access === "none") Alert.alert("Permission needed", "Allow photo access so the app can look at your photos on this phone.");
+    return access !== "none";
+  }
+
+  async function selectMore() {
+    setSomeOnly((await selectMorePhotos()) === "some");
+    setScan(null);
+  }
+
+  async function changeKind(next: Choice) {
+    if (next.kind === "albums" && !(await allowed())) return;
+    choose(next);
+  }
+
   async function runScan() {
-    if (!(await ensurePermission())) {
-      Alert.alert("Permission needed", "Allow photo access so the app can look at your photos on this phone.");
-      return;
-    }
+    if (!(await allowed())) return;
     setProgress("Starting...");
     try {
-      const { photos, analysis, uris } = await scanLibrary(SCAN_LIMIT, (d, t) => setProgress(`Looking at photo ${d} of ${t}`));
-      setScan({ photos, uris, trips: groupIntoTrips(photos), plan: buildCleanupPlan(photos, analysis), kept: new Set(await loadKept()) });
+      const { photos, analysis, uris, more } = await scanLibrary(choice, limit, (d, t) => setProgress(`Looking at photo ${d} of ${t}`));
+      const kept = new Set(await loadKept());
+      setScan({ photos, uris, more, trips: sortableTrips(photos, choice), plan: buildCleanupPlan(photos, analysis), kept });
+    } catch (e) {
+      Alert.alert("Could not scan", e instanceof Error ? e.message : String(e));
     } finally {
       setProgress(null);
     }
@@ -80,9 +114,9 @@ export default function App() {
 
   async function removeJunk() {
     if (!scan) return;
-    const ok = await deletePhotos(withoutKept(scan.plan, scan.kept).cuts.map((c) => c.id));
-    if (ok) {
-      setScan(null);
+    const ids = withoutKept(scan.plan, scan.kept).cuts.map((c) => c.id);
+    if (await deletePhotos(ids)) {
+      choose(choice.kind === "picked" ? { kind: "picked", ids: choice.ids.filter((id) => !ids.includes(id)) } : choice);
       setRoute({ name: "home" });
       Alert.alert("Removed", "Scan again to see your cleaned-up trips.");
     }
@@ -94,7 +128,7 @@ export default function App() {
     const ids = new Set(trip.photoIds);
     screen = (
       <TripScreen
-        key={trip.start}
+        key={route.index}
         title={tripTitle(trip, tz)}
         photos={scan.photos.filter((p) => ids.has(p.id))}
         cleanup={withoutKept(scan.plan, scan.kept)}
@@ -116,11 +150,32 @@ export default function App() {
       />
     );
   } else if (route.name === "phone-ai") {
-    screen = <PhoneAiScreen onBack={() => setRoute({ name: "home" })} />;
+    screen = <PhoneAiScreen choice={choice} onBack={() => setRoute({ name: "home" })} />;
+  } else if (route.name === "pick") {
+    screen = (
+      <PickScreen
+        picked={choice.kind === "picked" ? choice.ids : []}
+        max={CHOSEN_LIMIT}
+        onBack={() => setRoute({ name: "home" })}
+        onDone={(ids) => {
+          choose({ kind: "picked", ids });
+          setRoute({ name: "home" });
+        }}
+      />
+    );
   } else {
     screen = (
       <HomeScreen
-        scanLimit={SCAN_LIMIT}
+        scanLimit={RECENT_LIMIT}
+        choice={choice}
+        onChoice={changeKind}
+        onPick={async () => {
+          if (await allowed()) setRoute({ name: "pick" });
+        }}
+        someOnly={someOnly}
+        onSelectMore={selectMore}
+        cutAt={scan?.more ? limit : null}
+        scanned={scan?.photos.length ?? null}
         progress={progress}
         trips={scan?.trips ?? null}
         plan={scan?.plan ?? null}
