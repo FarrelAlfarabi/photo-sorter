@@ -17,6 +17,14 @@ describe("buildCleanupPlan", () => {
     expect(plan.bursts).toEqual([]);
   });
 
+  it("does not treat photos as one burst when their time is only a guess", () => {
+    const loose = "00000000000000ff"; // 8 bits away: enough in a burst, not enough otherwise
+    const run = (roughTime?: true) =>
+      buildCleanupPlan([meta("a"), meta("b", { roughTime })], { a: an(A), b: an(loose) }).cuts.length;
+    expect(run()).toBe(1);
+    expect(run(true)).toBe(0);
+  });
+
   it("suggests cutting a blurry photo", () => {
     const plan = buildCleanupPlan([meta("a")], { a: an(A, 10) });
     expect(plan.cuts).toEqual([{ id: "a", reason: "blurry" }]);

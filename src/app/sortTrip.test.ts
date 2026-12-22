@@ -29,6 +29,12 @@ describe("sortTrip", () => {
     expect(inp.sorter!.sort).not.toHaveBeenCalled();
   });
 
+  it("gives the model no time for a photo whose time is only a guess", async () => {
+    const inp = input({ photos: [{ ...meta("a"), hasCameraExif: true, roughTime: true }] });
+    await sortTrip(inp);
+    expect(inp.sorter!.sort).toHaveBeenCalledWith("food", [{ id: "a", uri: "file://a" }], undefined);
+  });
+
   it("sorts anything else with the model on the phone", async () => {
     const onProgress = vi.fn();
     const inp = input({ onProgress });
