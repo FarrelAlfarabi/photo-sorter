@@ -4,23 +4,30 @@ import * as MediaLibrary from "expo-media-library/legacy";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import jpeg from "jpeg-js";
 import { analyseGray } from "../core/analysis";
-import { photosFor, type Chosen, type Library } from "../app/choosePhotos";
-import type { Choice } from "../core/choice";
+import { newestPhotos, photosFor, type Library } from "../app/choosePhotos";
+import type { Choice, Found } from "../core/choice";
 import type { PhotoAnalysis, PhotoMeta } from "../core/types";
-import { base64ToBytes, rgbaToGray, toPhotoMeta } from "./convert";
+import { base64ToBytes, rgbaToGray, toPhotoMeta, whenTaken } from "./convert";
 import { loadOwnAlbums, rememberAlbum } from "./storage";
 
 const W = 180;
 const H = 160;
 const PAGE = 500;
+/**
+ * Halves the picture step by step. Android's own shrink skips most pixels when it goes from 4000 to 180 in one go,
+ * which makes smeared photos look crisp. In steps, every pixel counts.
+ */
+const SHRINK = [8, 4, 2, 1].map((k) => ({ resize: { width: W * k, height: H * k } }));
 
 export interface ScanResult {
   photos: PhotoMeta[];
   analysis: Record<string, PhotoAnalysis>;
   /** Asset id -> file uri, for thumbnails. */
   uris: Record<string, string>;
-  /** True when the choice held more photos than the limit. */
-  more: boolean;
+  /** How many photos were chosen. More than `photos` when the user stopped the scan. */
+  chosen: number;
+  /** Photos whose pixels could not be read, so they were not checked for blur or duplicates. */
+  unchecked: number;
 }
 
 /** "some" means Android only shows the app the photos the user selected. */
@@ -66,8 +73,14 @@ const library: Library<MediaLibrary.Asset> = {
   byId: photoInfo,
 };
 
-export async function chosenAssets(choice: Choice, limit: number): Promise<Chosen<MediaLibrary.Asset>> {
-  return photosFor(choice, library, new Set(await loadOwnAlbums()), limit);
+const ownAlbums = async () => new Set(await loadOwnAlbums());
+
+export const newestAssets = async (limit: number) => newestPhotos(library, await ownAlbums(), limit);
+
+/** Counts the chosen photos without opening any. */
+export async function countChosen(choice: Choice): Promise<Found> {
+  const found = await photosFor(choice, library, await ownAlbums());
+  return { count: found.length, guessedDates: found.filter((a) => whenTaken(a).roughTime).length };
 }
 
 export interface AlbumInfo {
@@ -78,7 +91,7 @@ export interface AlbumInfo {
 
 /** Albums with photos in them, biggest first, without the ones this app made. */
 export async function photoAlbums(): Promise<AlbumInfo[]> {
-  const own = new Set(await loadOwnAlbums());
+  const own = await ownAlbums();
   const out: AlbumInfo[] = [];
   for (const { id, title } of await MediaLibrary.getAlbumsAsync()) {
     if (own.has(id)) continue;
@@ -89,15 +102,23 @@ export async function photoAlbums(): Promise<AlbumInfo[]> {
   return out.sort((a, b) => b.count - a.count);
 }
 
-/** Reads the chosen photos, and no others, and works out time, place, hash and sharpness for each. */
-export async function scanLibrary(choice: Choice, limit: number, onProgress: (done: number, total: number) => void): Promise<ScanResult> {
-  const { photos: assets, more } = await chosenAssets(choice, limit);
+/**
+ * Reads the chosen photos, and no others, and works out time, place, hash and sharpness for each.
+ * When `stopped` turns true it returns what it has so far.
+ */
+export async function scanLibrary(
+  choice: Choice,
+  onProgress: (done: number, total: number) => void,
+  stopped: () => boolean,
+): Promise<ScanResult> {
+  const assets = await photosFor(choice, library, await ownAlbums());
   const photos: PhotoMeta[] = [];
   const analysis: Record<string, PhotoAnalysis> = {};
   const uris: Record<string, string> = {};
 
   let done = 0;
   for (const asset of assets) {
+    if (stopped()) break;
     const info = await photoInfo(asset.id);
     if (!info) {
       onProgress(++done, assets.length);
@@ -106,7 +127,7 @@ export async function scanLibrary(choice: Choice, limit: number, onProgress: (do
     photos.push(toPhotoMeta(asset, info));
     uris[asset.id] = asset.uri;
     try {
-      const small = await manipulateAsync(info.localUri ?? asset.uri, [{ resize: { width: W, height: H } }], {
+      const small = await manipulateAsync(info.localUri ?? asset.uri, SHRINK, {
         format: SaveFormat.JPEG,
         base64: true,
         compress: 0.9,
@@ -119,7 +140,7 @@ export async function scanLibrary(choice: Choice, limit: number, onProgress: (do
     }
     onProgress(++done, assets.length);
   }
-  return { photos, analysis, uris, more };
+  return { photos, analysis, uris, chosen: assets.length, unchecked: photos.length - Object.keys(analysis).length };
 }
 
 /** Creates one album per item, copying (never moving) photos. Returns album ids so the user can undo. */

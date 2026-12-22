@@ -21,43 +21,35 @@ export interface Library<T extends LibraryPhoto = LibraryPhoto> {
   byId(id: string): Promise<T | null>;
 }
 
-export interface Chosen<T> {
-  photos: T[];
-  /** True when the choice holds more photos than the limit. The newest are kept. */
-  more: boolean;
+const collect = <T extends LibraryPhoto>(library: Library<T>, f: Find, own: ReadonlySet<string>, limit = Infinity) =>
+  collectPhotos((after) => library.page(f, after), limit, own);
+
+/** For the screen where the user picks photos by hand. */
+export async function newestPhotos<T extends LibraryPhoto>(library: Library<T>, own: ReadonlySet<string>, limit: number): Promise<T[]> {
+  // Android lists photos without a capture time last, so ask by file date as well or they would be missed.
+  const byTaken = await collect(library, { sortBy: "creationTime" }, own, limit);
+  return newestFirst([...byTaken, ...(await collect(library, { sortBy: "modificationTime" }, own, limit))], limit);
 }
 
-/** Only what the user chose, newest first. Whatever is not in here is never opened, sorted or suggested for removal. */
-export async function photosFor<T extends LibraryPhoto>(
-  choice: Choice,
-  library: Library<T>,
-  ownAlbums: ReadonlySet<string>,
-  limit: number,
-): Promise<Chosen<T>> {
-  const found = await find(choice, library, ownAlbums, limit + 1);
-  const photos = newestFirst(found, limit + 1);
-  return { photos: photos.slice(0, limit), more: choice.kind !== "recent" && photos.length > limit };
+/** All the photos the user chose, newest first. Whatever is not in here is never opened, sorted or suggested for removal. */
+export async function photosFor<T extends LibraryPhoto>(choice: Choice, library: Library<T>, own: ReadonlySet<string>): Promise<T[]> {
+  return newestFirst(await find(choice, library, own), Infinity);
 }
 
-async function find<T extends LibraryPhoto>(choice: Choice, library: Library<T>, own: ReadonlySet<string>, limit: number): Promise<T[]> {
-  const collect = (f: Find) => collectPhotos((after) => library.page(f, after), limit, own);
+async function find<T extends LibraryPhoto>(choice: Choice, library: Library<T>, own: ReadonlySet<string>): Promise<T[]> {
   switch (choice.kind) {
-    case "recent":
-      // Android lists photos without a capture time last, so ask by file date as well or they would be missed.
-      return [...(await collect({ sortBy: "creationTime" })), ...(await collect({ sortBy: "modificationTime" }))];
     case "dates": {
-      if (!choice.from || !choice.to) return [];
       const between = dayRange(choice.from, choice.to);
       const guessed = (await undated(library, own)).filter((a) => {
         const { takenAt } = whenTaken(a);
         return takenAt >= between.start && takenAt < between.end;
       });
-      return [...(await collect({ sortBy: "creationTime", between })), ...guessed];
+      return [...(await collect(library, { sortBy: "creationTime", between }, own)), ...guessed];
     }
     case "albums": {
       const out: T[] = [];
       for (const album of choice.ids) {
-        out.push(...(await collect({ sortBy: "creationTime", album })), ...(await collect({ sortBy: "modificationTime", album })));
+        out.push(...(await collect(library, { sortBy: "creationTime", album }, own)));
       }
       return out;
     }

@@ -34,7 +34,7 @@ export function summarise(run: SpeedRun): SpeedSummary {
   const { before, after } = run;
   let usedMah: number | null = null;
   let usedPercent: number | null = null;
-  if (!before.charging && !after.charging && before.microAmpHours && after.microAmpHours && after.microAmpHours <= before.microAmpHours) {
+  if (!before.charging && !after.charging && before.microAmpHours && after.microAmpHours && after.microAmpHours < before.microAmpHours) {
     const used = before.microAmpHours - after.microAmpHours;
     usedMah = used / 1000;
     if (before.percent > 0) usedPercent = (used / (before.microAmpHours / (before.percent / 100))) * 100;
@@ -53,7 +53,9 @@ export function speedReport(phone: string, run: SpeedRun, groups: Group[]): stri
       ? `${s.usedMah.toFixed(1)} mAh${s.usedPercent !== null ? ` (about ${s.usedPercent.toFixed(2)}% of a full battery)` : ""}`
       : charging
         ? "not measured (phone was charging, unplug and try again)"
-        : `this phone gives no exact number. Shown level: ${run.before.percent}% to ${run.after.percent}%`;
+        : run.before.microAmpHours && run.before.microAmpHours === run.after.microAmpHours
+          ? "too little to measure. Try more photos"
+          : `this phone gives no exact number. Shown level: ${run.before.percent}% to ${run.after.percent}%`;
   return [
     `Phone: ${phone}`,
     `Photos read: ${s.photos}, could not read: ${run.failed}`,

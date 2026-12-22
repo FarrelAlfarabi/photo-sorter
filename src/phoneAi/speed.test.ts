@@ -38,4 +38,10 @@ describe("speedReport", () => {
   it("says why the battery number is missing", () => {
     expect(speedReport("X", { ...base, after: { ...base.after, charging: true } }, [])).toContain("Battery: not measured (phone was charging");
   });
+  it("does not claim zero battery use when the phone's counter did not move", () => {
+    const level = { percent: 40, microAmpHours: 2_000_000, charging: false };
+    const run = { perPhotoMs: [90], failed: 0, loadMs: 0, wordsMs: 0, totalMs: 90, before: level, after: level };
+    expect(summarise(run).usedMah).toBeNull();
+    expect(speedReport("x", run, [])).toContain("Battery: too little to measure. Try more photos");
+  });
 });

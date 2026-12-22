@@ -1,23 +1,14 @@
-import { tripTitle } from "./albums";
-import { groupIntoTrips, type Trip } from "./trips";
-import type { PhotoMeta } from "./types";
 
 /** A calendar day on this phone, as YYYY-MM-DD. */
 export type Day = string;
 
 export interface Days {
-  from?: Day;
-  to?: Day;
+  from: Day;
+  to: Day;
 }
 
 /** Which photos the user lets the app scan. */
-export type Choice =
-  | { kind: "recent" }
-  | ({ kind: "dates" } & Days)
-  | { kind: "albums"; ids: string[] }
-  | { kind: "picked"; ids: string[] };
-
-export const RECENT: Choice = { kind: "recent" };
+export type Choice = ({ kind: "dates" } & Days) | { kind: "albums"; ids: string[] } | { kind: "picked"; ids: string[] };
 
 export function toDay(ms: number): Day {
   const d = new Date(ms);
@@ -32,10 +23,15 @@ const midnight = (day: Day, plusDays = 0) => {
 /** From the start of the first day up to, not including, the day after the last. */
 export const dayRange = (from: Day, to: Day) => ({ start: midnight(from), end: midnight(to, 1) });
 
-/** First tap sets one day, second tap makes it a range, third tap starts over. */
-export function pickDay({ from, to }: Days, day: Day): Days {
-  if (!from || !to || from !== to) return { from: day, to: day };
-  return day < from ? { from: day, to: from } : { from, to: day };
+export function lastDays(count: number, now: number): Days {
+  const d = new Date(now);
+  return { from: toDay(new Date(d.getFullYear(), d.getMonth(), d.getDate() - count + 1).getTime()), to: toDay(now) };
+}
+
+/** Changes one end. The other end moves along when the two would cross. */
+export function setDay(days: Days, end: keyof Days, day: Day): Days {
+  const next = { ...days, [end]: day };
+  return next.from > next.to ? { from: day, to: day } : next;
 }
 
 /** The days of a month (0 = January), with blanks so that every row starts on Monday. */
@@ -48,44 +44,30 @@ export function calendar(year: number, month: number): (Day | null)[] {
   ];
 }
 
-export function isReady(c: Choice): boolean {
-  if (c.kind === "recent") return true;
-  return c.kind === "dates" ? Boolean(c.from && c.to) : c.ids.length > 0;
+export const isReady = (c: Choice): boolean => c.kind === "dates" || c.ids.length > 0;
+
+const many = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+export function chosenText(c: Exclude<Choice, { kind: "dates" }>): string {
+  if (c.kind === "albums") return c.ids.length ? `${many(c.ids.length, "album")}.` : "Tap the albums to scan.";
+  return c.ids.length ? `${many(c.ids.length, "photo")} you picked.` : "No photos picked yet.";
 }
 
-const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-
-export function chosenText(c: Choice, recentLimit: number): string {
-  switch (c.kind) {
-    case "recent":
-      return `Your latest ${recentLimit} photos.`;
-    case "dates": {
-      if (!c.from || !c.to) return "Tap the first day, then the last day.";
-      const { start, end } = dayRange(c.from, c.to);
-      const tz = (ms: number) => ms - new Date(ms).getTimezoneOffset() * 60_000;
-      return `Photos from ${tripTitle({ start: tz(start), end: tz(end - 1), photoIds: [] }, 0)}.`;
-    }
-    case "albums":
-      return c.ids.length ? `${count(c.ids.length, "album")}.` : "Tap the albums to scan.";
-    case "picked":
-      return c.ids.length ? `${count(c.ids.length, "photo")} you picked.` : "No photos picked yet.";
-  }
+export interface Found {
+  count: number;
+  /** Photos without a date taken. */
+  guessedDates: number;
 }
 
-export interface SortableTrip extends Trip {
-  /** True for the one entry that holds all chosen photos. */
-  everything?: true;
-}
-
-const MIN_TRIP = 5;
-
-/** What the user can sort. Small trips are only hidden when the user did not choose the photos. */
-export function sortableTrips(photos: PhotoMeta[], choice: Choice): SortableTrip[] {
-  const trips = groupIntoTrips(photos);
-  if (choice.kind === "recent") return trips.filter((t) => t.photoIds.length >= MIN_TRIP);
-  if (trips.length < 2) return trips;
-  return [
-    { start: trips[0].start, end: trips[trips.length - 1].end, photoIds: trips.flatMap((t) => t.photoIds), everything: true },
-    ...trips,
-  ];
+/** What a scan will take, before it starts. */
+export function scanText({ count, guessedDates }: Found, msPerPhoto: number): string {
+  if (!count) return "No photos found.";
+  const seconds = (count * msPerPhoto) / 1000;
+  const time =
+    seconds < 10 ? "a few seconds" : seconds < 90 ? `about ${Math.round(seconds / 10) * 10} seconds` : `about ${many(Math.ceil(seconds / 60), "minute")}`;
+  const one = guessedDates === 1;
+  const dates = guessedDates
+    ? ` ${guessedDates} ${one ? "has" : "have"} no date taken, so the day in ${one ? "its" : "their"} name or ${one ? "its" : "their"} file date is used.`
+    : "";
+  return `${many(count, "photo")}, ${time} to scan.${dates}`;
 }

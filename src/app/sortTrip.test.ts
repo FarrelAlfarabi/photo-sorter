@@ -43,6 +43,7 @@ describe("sortTrip", () => {
     expect(out).toEqual({
       groups: [{ name: "food", photoIds: ["a", "b"] }],
       source: "phone-ai",
+      speed,
       unread: 1,
       leftOut: { duplicate: 0, blurry: 0, screenshot: 0 },
     });

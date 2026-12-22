@@ -2,6 +2,7 @@ import type { CleanupPlan, CutReason } from "../core/cleanup";
 import { builtInSort, type Group } from "../core/groups";
 import type { PhotoMeta } from "../core/types";
 import type { PhonePhoto, PhoneSorter } from "../phoneAi/runSort";
+import type { SpeedRun } from "../phoneAi/speed";
 
 export interface SortTripInput {
   request: string;
@@ -18,6 +19,8 @@ export interface SortTripInput {
 export interface SortTripResult {
   groups: Group[];
   source: "time" | "phone-ai";
+  /** How long the phone model took. Missing when it was not needed. */
+  speed?: SpeedRun;
   /** Photos the phone could not open. They are in "Not sure". */
   unread: number;
   /** This trip's photos that the clean up suggests removing. They are in no group. */
@@ -43,7 +46,7 @@ export async function sortTrip(inp: SortTripInput): Promise<SortTripResult> {
     photos.map((p) => toPhonePhoto(p, inp.uris[p.id])),
     inp.onProgress,
   );
-  return { groups, source: "phone-ai", unread: speed.failed, leftOut };
+  return { groups, source: "phone-ai", speed, unread: speed.failed, leftOut };
 }
 
 /** Shared pictures lose their real date, and Android then gives the date they were saved. So that date is not used. */

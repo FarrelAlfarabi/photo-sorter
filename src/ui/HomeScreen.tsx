@@ -1,28 +1,30 @@
 import { Pressable, ScrollView, Text, View } from "react-native";
-import { tripTitle } from "../core/albums";
-import { isReady, type Choice, type SortableTrip } from "../core/choice";
+import { isReady, scanText, type Choice, type Found } from "../core/choice";
 import type { CleanupPlan } from "../core/cleanup";
+import type { PhotoSet, PhotoSets } from "../core/trips";
+import type { Access } from "../device/scan";
 import { Button } from "./Button";
 import { ChooseCard } from "./ChooseCard";
 import { s } from "./theme";
 
 interface Props {
-  scanLimit: number;
-  progress: string | null;
   choice: Choice;
   onChoice(choice: Choice): void;
   onPick(): void;
-  /** Android only shows the app the photos the user selected. */
-  someOnly: boolean;
+  /** Null while counting, or when the app may not see photos yet. */
+  found: Found | null;
+  msPerPhoto: number;
+  access: Access;
   onSelectMore(): void;
-  /** Set when the choice held more photos than one scan can take. */
-  cutAt: number | null;
-  scanned: number | null;
-  trips: SortableTrip[] | null;
-  plan: CleanupPlan | null;
-  tz: number;
+  progress: string | null;
   onScan(): void;
-  onOpenTrip(index: number): void;
+  onStop(): void;
+  /** What the last scan did not do, in plain words. */
+  notes: string[];
+  sets: PhotoSets | null;
+  /** Suggestions the user has not unticked. */
+  plan: CleanupPlan | null;
+  onOpen(set: PhotoSet, isTrip: boolean): void;
   onReviewJunk(): void;
   /** How many photos the user has moved to another group. */
   learned: number;
@@ -32,50 +34,84 @@ interface Props {
 
 export function HomeScreen(p: Props) {
   const counts = p.plan?.cuts.reduce<Record<string, number>>((acc, c) => ({ ...acc, [c.reason]: (acc[c.reason] ?? 0) + 1 }), {}) ?? {};
+  const junk = new Set(p.plan?.cuts.map((c) => c.id));
+  const busy = p.progress !== null;
+
+  const row = (set: PhotoSet, isTrip = false, title = set.title) => {
+    const count = set.photoIds.filter((id) => !junk.has(id)).length;
+    return (
+      <Pressable key={`${title} ${set.start}`} onPress={() => p.onOpen(set, isTrip)} accessibilityRole="button" style={{ paddingVertical: 8 }}>
+        <Text style={s.h3}>{title}</Text>
+        <Text style={s.small}>{count} {count === 1 ? "photo" : "photos"} · tap to sort</Text>
+      </Pressable>
+    );
+  };
+
   return (
     <ScrollView contentContainerStyle={s.scroll}>
       <Text style={s.title}>Photo Sorter</Text>
-      <Text style={s.body}>
-        Finds your trips, duplicates, blurry shots and screenshots in the photos you choose, then sorts each trip the way you ask.
-      </Text>
+      <Text style={s.body}>Finds trips, duplicates, blurry shots and screenshots in the photos you choose, then sorts them the way you ask.</Text>
       <Text style={s.small}>Everything runs on this phone. The app cannot use the internet, so your photos cannot leave it.</Text>
-      <ChooseCard choice={p.choice} onChoice={p.onChoice} onPick={p.onPick} recentLimit={p.scanLimit} disabled={p.progress !== null} />
-      {p.someOnly && (
+
+      <ChooseCard choice={p.choice} onChoice={p.onChoice} onPick={p.onPick} disabled={busy} />
+      {p.access === "some" && (
         <View style={s.card}>
           <Text style={s.body}>Android only lets this app see the photos you selected. Every choice above looks inside those.</Text>
-          <Button label="Select more photos" kind="ghost" onPress={p.onSelectMore} disabled={p.progress !== null} />
+          <Button label="Select more photos" kind="ghost" onPress={p.onSelectMore} disabled={busy} />
         </View>
       )}
-      <Button
-        label={p.progress ?? (p.trips ? "Scan again" : "Scan these photos")}
-        onPress={p.onScan}
-        disabled={p.progress !== null || !isReady(p.choice)}
-      />
-      {p.scanned === 0 && <Text style={s.body}>No photos found there. Nothing was scanned.</Text>}
-      {p.cutAt !== null && <Text style={s.body}>{`That is more than ${p.cutAt} photos, so only the newest ${p.cutAt} were scanned.`}</Text>}
-
-      {p.plan && p.scanned !== 0 && (
-        <View style={s.card}>
-          <Text style={s.h2}>Clean up</Text>
-          <Text style={s.body}>
-            {`Blurry: ${counts.blurry ?? 0}   Screenshots: ${counts.screenshot ?? 0}   Duplicates: ${counts.duplicate ?? 0}`}
-          </Text>
-          <Text style={s.small}>The sharpest shot of each burst is always kept. Nothing is removed until you confirm.</Text>
-          <Button label="Review suggested junk" kind="ghost" onPress={p.onReviewJunk} disabled={!p.plan.cuts.length} />
-        </View>
+      {p.found && isReady(p.choice) && <Text style={s.body}>{scanText(p.found, p.msPerPhoto)}</Text>}
+      {busy ? (
+        <>
+          <Text style={[s.h3, { textAlign: "center" }]}>{p.progress}</Text>
+          <Button label="Stop" kind="ghost" onPress={p.onStop} />
+        </>
+      ) : (
+        <Button 
+          label={p.access === "none" ? "Let the app see my photos" : p.sets ? "Scan again" : "Scan these photos"}
+          onPress={p.onScan}
+          disabled={p.access !== "none" && (!isReady(p.choice) || p.found?.count === 0)}
+        />
       )}
+      {p.notes.map((note) => (
+        <Text key={note} style={s.body}>{note}</Text>
+      ))}
 
-      {p.trips && p.scanned !== 0 && (
-        <View style={s.card}>
-          <Text style={s.h2}>Trips ({p.trips.filter((t) => !t.everything).length})</Text>
-          {p.trips.length === 0 && <Text style={s.body}>No trips with 5 or more photos found.</Text>}
-          {p.trips.map((t, i) => (
-            <Pressable key={i} onPress={() => p.onOpenTrip(i)} accessibilityRole="button" style={{ paddingVertical: 8 }}>
-              <Text style={s.h3}>{t.everything ? "All of them together" : tripTitle(t, p.tz)}</Text>
-              <Text style={s.small}>{t.photoIds.length} photos · tap to sort</Text>
-            </Pressable>
-          ))}
-        </View>
+      {p.sets?.all && p.plan && (
+        <>
+          <View style={s.card}>
+            <Text style={s.h2}>Clean up</Text>
+            <Text style={s.body}>
+              {`Blurry: ${counts.blurry ?? 0}   Screenshots: ${counts.screenshot ?? 0}   Duplicates: ${counts.duplicate ?? 0}`}
+            </Text>
+            <Text style={s.small}>These are left out of every group below. Nothing is removed until you confirm.</Text>
+            <Button label="Review suggested junk" kind="ghost" onPress={p.onReviewJunk} />
+          </View>
+
+          <View style={s.card}>
+            <Text style={s.h2}>Sort</Text>
+            {row(p.sets.all, false, "All of these photos")}
+          </View>
+
+          <View style={s.card}>
+            <Text style={s.h2}>Trips ({p.sets.trips.length})</Text>
+            {p.sets.trips.map((t) => row(t, true))}
+            {!p.sets.trips.length && (
+              <Text style={s.body}>
+                {p.sets.hasPlaces
+                  ? "No clear trip found. A trip is at least 6 hours and 5 photos, more than 50 km from the places you usually are."
+                  : "These photos have no place saved, so the app cannot tell which ones are trips. Turn on location in your camera app for new photos. For old ones, choose the dates above."}
+              </Text>
+            )}
+          </View>
+
+          {p.sets.everyday.length > 0 && (
+            <View style={s.card}>
+              <Text style={s.h2}>Everyday photos</Text>
+              {p.sets.everyday.map((m) => row(m))}
+            </View>
+          )}
+        </>
       )}
       {p.learned > 0 && (
         <View style={s.card}>
@@ -84,7 +120,7 @@ export function HomeScreen(p: Props) {
           <Button label="Forget what it learned" kind="ghost" onPress={p.onForget} />
         </View>
       )}
-      <Button label="Speed test" kind="ghost" onPress={p.onPhoneAi} disabled={p.progress !== null} />
+      <Button label="Speed test" kind="ghost" onPress={p.onPhoneAi} disabled={busy} />
     </ScrollView>
   );
 }

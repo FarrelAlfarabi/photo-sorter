@@ -1,4 +1,4 @@
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { FlatList, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import type { CleanupPlan, CutReason } from "../core/cleanup";
 import { reviewSections, withoutKept, type Kept } from "../core/review";
 import { Button } from "./Button";
@@ -16,51 +16,75 @@ interface Props {
   onRemove(): void;
 }
 
-// The user's photos are on screen: no ads here.
+const COLUMNS = 3;
+type Row = { reason: CutReason; ids: string[]; from: number; all: string[] };
+
 export function ReviewScreen(p: Props) {
   const count = withoutKept(p.plan, p.kept).cuts.length;
+  // Rows, not one big grid, so hundreds of photos do not all load at once.
+  const rows = reviewSections(p.plan).flatMap(({ reason, ids }) =>
+    Array.from({ length: Math.ceil(ids.length / COLUMNS) }, (_, i): Row => {
+      const from = i * COLUMNS;
+      return { reason, ids: ids.slice(from, from + COLUMNS), from, all: ids };
+    }),
+  );
   return (
-    <ScrollView contentContainerStyle={s.scroll}>
-      <Pressable onPress={p.onBack} accessibilityRole="button">
-        <Text style={s.back}>‹ Back</Text>
-      </Pressable>
-      <Text style={s.title}>Suggested junk</Text>
-      <Text style={s.body}>Only ticked photos are removed. Tap a photo to keep it. Android will ask you to confirm too.</Text>
-      {reviewSections(p.plan).map(({ reason, ids }) => (
-        <View key={reason} style={s.card}>
-          <Text style={s.h3}>{`${LABEL[reason]} (${ids.filter((id) => !p.kept.has(id)).length} of ${ids.length} ticked)`}</Text>
-          <View style={styles.grid}>
-            {ids.map((id, i) => {
-              const ticked = !p.kept.has(id);
-              return (
-                <Pressable
-                  key={id}
-                  onPress={() => p.onToggle(id)}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: ticked }}
-                  accessibilityLabel={`${ONE[reason]} ${i + 1}, remove`}
-                  style={styles.cell}
-                >
-                  <Image source={{ uri: p.uris[id] }} resizeMethod="resize" style={[styles.photo, ticked && styles.photoTicked]} />
-                  <View style={[styles.box, ticked && styles.boxTicked]}>{ticked && <Text style={styles.tick}>✓</Text>}</View>
-                </Pressable>
-              );
-            })}
+    <View style={{ flex: 1 }}>
+      <FlatList
+        data={rows}
+        extraData={p.kept}
+        keyExtractor={(r) => `${r.reason} ${r.from}`}
+        contentContainerStyle={styles.list}
+        ListHeaderComponent={
+          <View style={{ gap: 12 }}>
+            <Pressable onPress={p.onBack} accessibilityRole="button">
+              <Text style={s.back}>‹ Back</Text>
+            </Pressable>
+            <Text style={s.title}>Suggested junk</Text>
+            <Text style={s.body}>Only ticked photos are removed. Tap a photo to keep it. Android will ask you to confirm too.</Text>
           </View>
-        </View>
-      ))}
-      <Button
-        label={count ? `Remove ${count} ticked photo${count === 1 ? "" : "s"}` : "Nothing ticked"}
-        kind="danger"
-        onPress={p.onRemove}
-        disabled={!count}
+        }
+        renderItem={({ item: { reason, ids, from, all } }) => (
+          <View style={{ gap: 6 }}>
+            {from === 0 && (
+              <Text style={[s.h3, { marginTop: 16 }]}>{`${LABEL[reason]} (${all.filter((id) => !p.kept.has(id)).length} of ${all.length} ticked)`}</Text>
+            )}
+            <View style={styles.row}>
+              {ids.map((id, i) => {
+                const ticked = !p.kept.has(id);
+                return (
+                  <Pressable
+                    key={id}
+                    onPress={() => p.onToggle(id)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: ticked }}
+                    accessibilityLabel={`${ONE[reason]} ${from + i + 1}, remove`}
+                    style={styles.cell}
+                  >
+                    <Image source={{ uri: p.uris[id] }} resizeMethod="resize" style={[styles.photo, ticked && styles.photoTicked]} />
+                    <View style={[styles.box, ticked && styles.boxTicked]}>{ticked && <Text style={styles.tick}>✓</Text>}</View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        )}
       />
-    </ScrollView>
+      <View style={s.foot}>
+        <Button
+          label={count ? `Remove ${count} ticked photo${count === 1 ? "" : "s"}` : "Nothing ticked"}
+          kind="danger"
+          onPress={p.onRemove}
+          disabled={!count}
+        />
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  list: { padding: 16, paddingTop: 28, gap: 6 },
+  row: { flexDirection: "row", gap: 6 },
   cell: { width: "31.5%", aspectRatio: 1 },
   photo: { flex: 1, borderRadius: 8, backgroundColor: colors.line },
   photoTicked: { opacity: 0.7 },

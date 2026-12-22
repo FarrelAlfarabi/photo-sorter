@@ -1,3 +1,5 @@
+import { tripTitle } from "./albums";
+import { looksLikeScreenshot } from "./screenshots";
 import type { PhotoMeta } from "./types";
 
 export interface Trip {
@@ -12,13 +14,6 @@ export interface DayGroup {
   photoIds: string[];
 }
 
-export interface TripOptions {
-  /** A quiet gap longer than this starts a new trip. */
-  maxGapHours?: number;
-  /** A jump in place longer than this starts a new trip. */
-  maxJumpKm?: number;
-}
-
 const EARTH_RADIUS_KM = 6371;
 const toRad = (deg: number) => (deg * Math.PI) / 180;
 
@@ -31,32 +26,121 @@ export function distanceKm(lat1: number, lon1: number, lat2: number, lon2: numbe
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(a));
 }
 
-export function groupIntoTrips(photos: PhotoMeta[], opts: TripOptions = {}): Trip[] {
-  const maxGapMs = (opts.maxGapHours ?? 48) * 3600_000;
-  const maxJumpKm = opts.maxJumpKm ?? 100;
-  const sorted = [...photos].sort((a, b) => a.takenAt - b.takenAt);
+const HOUR = 3600_000;
+const DAY = 24 * HOUR;
+/** Everything within this distance counts as the same area. A big city is about this wide. */
+const AREA_KM = 30;
+/** Further than this from every usual place is away. */
+const AWAY_KM = 50;
+/** Photos must show the user in one area over at least this long before it counts as home. */
+const HOME_SPAN = 14 * DAY;
+/** Coming back this many separate times makes a place usual too. */
+const USUAL_VISITS = 3;
+const VISIT_GAP = 4 * DAY;
+/** A trip is this long and has this many photos taken away. */
+const MIN_AWAY = 6 * HOUR;
+const MIN_PHOTOS = 5;
 
-  const trips: Trip[] = [];
-  let current: Trip | null = null;
-  let lastPlace: { lat: number; lon: number } | null = null;
-  let prev: PhotoMeta | null = null;
+interface Place {
+  lat: number;
+  lon: number;
+}
+const near = (a: Place, b: Place, km: number) => distanceKm(a.lat, a.lon, b.lat, b.lon) <= km;
 
-  for (const p of sorted) {
-    const hasPlace = p.lat !== undefined && p.lon !== undefined;
-    const bigGap = prev !== null && p.takenAt - prev.takenAt > maxGapMs;
-    const bigJump =
-      hasPlace && lastPlace !== null && distanceKm(lastPlace.lat, lastPlace.lon, p.lat!, p.lon!) > maxJumpKm;
-
-    if (!current || bigGap || bigJump) {
-      current = { start: p.takenAt, end: p.takenAt, photoIds: [] };
-      trips.push(current);
-    }
-    current.photoIds.push(p.id);
-    current.end = p.takenAt;
-    if (hasPlace) lastPlace = { lat: p.lat!, lon: p.lon! };
-    prev = p;
+/** Places where the user normally is, worked out from their own photos and kept only in memory. Empty when unclear. */
+function usualPlaces(located: (PhotoMeta & Place)[]): Place[] {
+  // One entry per day and spot (about 10 km) keeps this quick for thousands of photos.
+  const seen = new Map<string, Place & { day: number }>();
+  for (const p of located) {
+    const day = Math.floor(p.takenAt / DAY);
+    const key = `${day} ${p.lat.toFixed(1)} ${p.lon.toFixed(1)}`;
+    if (!seen.has(key)) seen.set(key, { lat: p.lat, lon: p.lon, day });
   }
-  return trips;
+  const spots = [...seen.values()];
+  const areas = spots.map((spot) => ({
+    spot,
+    days: [...new Set(spots.filter((o) => near(spot, o, AREA_KM)).map((o) => o.day))].sort((a, b) => a - b),
+  }));
+  const span = (days: number[]) => (days[days.length - 1] - days[0]) * DAY;
+  const visits = (days: number[]) => 1 + days.filter((d, i) => i > 0 && (d - days[i - 1]) * DAY > VISIT_GAP).length;
+
+  const home = areas.reduce((best, a) => (a.days.length > (best?.days.length ?? 0) ? a : best), areas[0]);
+  if (!home || span(home.days) < HOME_SPAN) return [];
+  return [home, ...areas.filter((a) => visits(a.days) >= USUAL_VISITS)].map((a) => a.spot);
+}
+
+/** A photo from this phone's camera with a real time. Screenshots and saved pictures say nothing about where the user was. */
+const fromCamera = (p: PhotoMeta) => p.hasCameraExif !== false && !p.roughTime && !looksLikeScreenshot(p);
+const hasPlace = (p: PhotoMeta): p is PhotoMeta & Place => p.lat !== undefined && p.lon !== undefined;
+
+/** Times the user was clearly away from their usual places. Without saved places nothing is a trip: we do not guess. */
+export function findTrips(photos: PhotoMeta[]): Trip[] {
+  const camera = photos.filter(fromCamera).sort((a, b) => a.takenAt - b.takenAt);
+  const located = camera.filter(hasPlace);
+  const usual = usualPlaces(located);
+  if (!usual.length) return [];
+
+  const runs: PhotoMeta[][] = [];
+  let run: PhotoMeta[] | null = null;
+  for (const p of located) {
+    if (usual.some((u) => near(u, p, AWAY_KM))) run = null;
+    else if (run && p.takenAt - run[run.length - 1].takenAt <= VISIT_GAP) run.push(p);
+    else runs.push((run = [p]));
+  }
+  return runs.flatMap((away) => {
+    const start = away[0].takenAt;
+    const end = away[away.length - 1].takenAt;
+    if (away.length < MIN_PHOTOS || end - start < MIN_AWAY) return [];
+    return [{ start, end, photoIds: camera.filter((p) => p.takenAt >= start && p.takenAt <= end).map((p) => p.id) }];
+  });
+}
+
+/** Photos the user can sort together. */
+export interface PhotoSet extends Trip {
+  title: string;
+}
+
+export interface PhotoSets {
+  /** Everything the user chose, in one set. */
+  all?: PhotoSet;
+  /** Newest first, like `everyday`. */
+  trips: PhotoSet[];
+  /** The rest, by month. */
+  everyday: PhotoSet[];
+  /** False when no photo has a place, so trips cannot be found. */
+  hasPlaces: boolean;
+}
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+export function photoSets(photos: PhotoMeta[], notTrips: { start: number; end: number }[], tzOffsetMinutes: number): PhotoSets {
+  const sorted = [...photos].sort((a, b) => a.takenAt - b.takenAt);
+  const rejected = (t: Trip) => notTrips.some((n) => n.start <= t.end && t.start <= n.end);
+  const trips = findTrips(sorted)
+    .filter((t) => !rejected(t))
+    .map((t) => ({ ...t, title: tripTitle(t, tzOffsetMinutes) }))
+    .reverse();
+
+  const inTrip = new Set(trips.flatMap((t) => t.photoIds));
+  const months = new Map<string, PhotoSet>();
+  for (const p of sorted) {
+    if (inTrip.has(p.id)) continue;
+    const local = new Date(p.takenAt + tzOffsetMinutes * 60_000);
+    const title = `${MONTHS[local.getUTCMonth()]} ${local.getUTCFullYear()}`;
+    const month = months.get(title);
+    if (month) {
+      month.photoIds.push(p.id);
+      month.end = p.takenAt;
+    } else months.set(title, { title, start: p.takenAt, end: p.takenAt, photoIds: [p.id] });
+  }
+  const everyday = [...months.values()].reverse();
+  const hasPlaces = photos.some(hasPlace);
+  if (!sorted.length) return { trips, everyday, hasPlaces };
+
+  const whole = { start: sorted[0].takenAt, end: sorted[sorted.length - 1].takenAt, photoIds: sorted.map((p) => p.id) };
+  const all = { ...whole, title: tripTitle(whole, tzOffsetMinutes) };
+  // One month and nothing else would be the same photos twice.
+  return { all, trips, everyday: trips.length || everyday.length > 1 ? everyday : [], hasPlaces };
 }
 
 export function groupByDay(photos: PhotoMeta[], tzOffsetMinutes: number): DayGroup[] {

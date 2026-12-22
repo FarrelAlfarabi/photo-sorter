@@ -32,6 +32,8 @@ export const s = StyleSheet.create({
   chipOn: { backgroundColor: colors.brand },
   chipOnText: { color: "#fff", fontWeight: "600" },
   chipText: { color: colors.brand, fontWeight: "600" },
+  /** A bar at the bottom, clear of Android's navigation buttons. */
+  foot: { padding: 16, paddingBottom: 64, borderTopWidth: 1, borderColor: colors.line, backgroundColor: colors.card },
   day: { width: "14.28%", height: 44, alignItems: "center", justifyContent: "center" },
   row: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
   back: { color: colors.brand, fontSize: 16, fontWeight: "600" },

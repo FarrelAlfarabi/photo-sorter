@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calendar, chosenText, dayRange, isReady, lastDays, pickDay, scanText, toDay } from "./choice";
+import { calendar, chosenText, dayRange, isReady, lastDays, scanText, setDay, toDay } from "./choice";
 
 describe("dayRange", () => {
   it("covers both days in full, in the phone's own time", () => {
@@ -10,16 +10,15 @@ describe("dayRange", () => {
   });
 });
 
-describe("pickDay", () => {
-  it("takes the first tap as the start and the second as the end", () => {
-    const one = pickDay({}, "2026-06-05");
-    expect(one).toEqual({ from: "2026-06-05", to: "2026-06-05" });
-    expect(pickDay(one, "2026-06-09")).toEqual({ from: "2026-06-05", to: "2026-06-09" });
+describe("setDay", () => {
+  const june = { from: "2026-06-01", to: "2026-06-30" };
+  it("changes the day the user tapped", () => {
+    expect(setDay(june, "from", "2026-06-05")).toEqual({ from: "2026-06-05", to: "2026-06-30" });
+    expect(setDay(june, "to", "2026-06-05")).toEqual({ from: "2026-06-01", to: "2026-06-05" });
   });
-  it("swaps them when the second tap is earlier, and starts over on the third", () => {
-    const two = pickDay({ from: "2026-06-05", to: "2026-06-05" }, "2026-06-01");
-    expect(two).toEqual({ from: "2026-06-01", to: "2026-06-05" });
-    expect(pickDay(two, "2026-07-01")).toEqual({ from: "2026-07-01", to: "2026-07-01" });
+  it("moves the other day along when From would be after To", () => {
+    expect(setDay(june, "from", "2026-07-02")).toEqual({ from: "2026-07-02", to: "2026-07-02" });
+    expect(setDay(june, "to", "2026-05-02")).toEqual({ from: "2026-05-02", to: "2026-05-02" });
   });
 });
 
@@ -52,8 +51,6 @@ describe("isReady", () => {
 
 describe("chosenText", () => {
   it("says in plain words what was chosen", () => {
-    expect(chosenText({ kind: "dates", from: "2026-06-01", to: "2026-06-03" })).toBe("Taken from 1 to 3 Jun 2026.");
-    expect(chosenText({ kind: "dates", from: "2026-06-01", to: "2026-06-01" })).toBe("Taken on 1 Jun 2026.");
     expect(chosenText({ kind: "albums", ids: ["a"] })).toBe("1 album.");
     expect(chosenText({ kind: "albums", ids: [] })).toBe("Tap the albums to scan.");
     expect(chosenText({ kind: "picked", ids: ["a", "b"] })).toBe("2 photos you picked.");

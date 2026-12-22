@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { FlatList, Image, Pressable, StyleSheet, Text, View } from "react-native";
-import { RECENT } from "../core/choice";
-import { chosenAssets } from "../device/scan";
+import { newestAssets } from "../device/scan";
 import { Button } from "./Button";
 import { colors, s } from "./theme";
 
@@ -9,21 +8,20 @@ const STEP = 400;
 
 interface Props {
   picked: string[];
-  max: number;
   onBack(): void;
   onDone(ids: string[]): void;
 }
 
 /** A grid of the whole photo library, newest first. Loads more while scrolling. */
-export function PickScreen({ picked, max, onBack, onDone }: Props) {
+export function PickScreen({ picked, onBack, onDone }: Props) {
   const [ids, setIds] = useState<ReadonlySet<string>>(new Set(picked));
   const [wanted, setWanted] = useState(STEP);
   const [photos, setPhotos] = useState<{ id: string; uri: string }[] | null>(null);
 
   useEffect(() => {
     let old = false;
-    chosenAssets(RECENT, wanted).then(
-      (found) => !old && setPhotos(found.photos.map(({ id, uri }) => ({ id, uri }))),
+    newestAssets(wanted).then(
+      (found) => !old && setPhotos(found.map(({ id, uri }) => ({ id, uri }))),
       () => !old && setPhotos((p) => p ?? []),
     );
     return () => {
@@ -33,7 +31,7 @@ export function PickScreen({ picked, max, onBack, onDone }: Props) {
 
   function toggle(id: string) {
     const next = new Set(ids);
-    if (!next.delete(id) && next.size < max) next.add(id);
+    if (!next.delete(id)) next.add(id);
     setIds(next);
   }
 
@@ -73,7 +71,7 @@ export function PickScreen({ picked, max, onBack, onDone }: Props) {
           );
         }}
       />
-      <View style={styles.foot}>
+      <View style={s.foot}>
         <Button label={ids.size ? `Use ${ids.size} photo${ids.size === 1 ? "" : "s"}` : "Nothing picked"} onPress={() => onDone([...ids])} disabled={!ids.size} />
       </View>
     </View>
@@ -82,8 +80,6 @@ export function PickScreen({ picked, max, onBack, onDone }: Props) {
 
 const styles = StyleSheet.create({
   head: { padding: 16, paddingTop: 28, gap: 12 },
-  // Clear of Android's navigation buttons.
-  foot: { padding: 16, paddingBottom: 64, borderTopWidth: 1, borderColor: colors.line, backgroundColor: colors.card },
   cell: { width: "25%", aspectRatio: 1, padding: 2 },
   photo: { flex: 1, borderRadius: 6, backgroundColor: colors.line },
   photoOn: { borderWidth: 4, borderColor: colors.brand },

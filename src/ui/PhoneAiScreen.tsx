@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 import { Pressable, ScrollView, Share, Text, TextInput, View } from "react-native";
-import type { Choice } from "../core/choice";
+import { sortTrip } from "../app/sortTrip";
+import type { CleanupPlan } from "../core/cleanup";
+import type { PhotoMeta } from "../core/types";
 import type { Group } from "../core/groups";
-import { chosenPhotos, phoneModel } from "../device/phoneModel";
-import { askAccess } from "../device/scan";
+import { phoneModel } from "../device/phoneModel";
 import { createPhoneSorter } from "../phoneAi/runSort";
 import { speedReport } from "../phoneAi/speed";
 import { Button } from "./Button";
@@ -13,14 +14,22 @@ import { s } from "./theme";
 const COUNTS = [20, 100, 300];
 const EXAMPLES = ["food, beach, selfies", "food and drinks, mountains, city, animals", "orang, makanan, pantai"];
 
-/** Test screen: sorts the chosen photos with the model inside the app and shows how long it took. */
-export function PhoneAiScreen({ choice, onBack }: { choice: Choice; onBack(): void }) {
+interface Props {
+  /** From the last scan, newest first. Empty before a scan. */
+  photos: PhotoMeta[];
+  cleanup: CleanupPlan;
+  uris: Record<string, string>;
+  onBack(): void;
+}
+
+/** Test screen: the same sort as everywhere else, with a clock on it. */
+export function PhoneAiScreen({ photos, cleanup, uris, onBack }: Props) {
   const sorter = useMemo(() => (phoneModel ? createPhoneSorter(phoneModel, () => performance.now()) : null), []);
   const [request, setRequest] = useState(EXAMPLES[0]);
   const [count, setCount] = useState(100);
   const [working, setWorking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ groups: Group[]; uris: Record<string, string>; report: string } | null>(null);
+  const [done, setDone] = useState<{ groups: Group[]; report: string } | null>(null);
 
   async function run() {
     if (!sorter || !phoneModel) return;
@@ -28,12 +37,20 @@ export function PhoneAiScreen({ choice, onBack }: { choice: Choice; onBack(): vo
     setDone(null);
     setWorking("Starting the model...");
     try {
-      if ((await askAccess()) === "none") throw new Error("Allow photo access so the app can read your photos on this phone.");
-      const photos = await chosenPhotos(choice, count);
-      const { groups, speed } = await sorter.sort(request, photos, (d, t) => {
-        if (d % 5 === 0 || d === t) setWorking(`Reading photo ${d} of ${t}`);
+      const junk = new Set(cleanup.cuts.map((c) => c.id));
+      const { groups, speed } = await sortTrip({
+        request,
+        photos: photos.filter((p) => !junk.has(p.id)).slice(0, count),
+        cleanup,
+        uris,
+        sorter,
+        tzOffsetMinutes: 0,
+        onProgress: (d, t) => {
+          if (d % 5 === 0 || d === t) setWorking(`Reading photo ${d} of ${t}`);
+        },
       });
-      setDone({ groups, uris: Object.fromEntries(photos.map((p) => [p.id, p.uri])), report: speedReport(phoneModel.phone, speed, groups) });
+      if (!speed) throw new Error("That sort only needs the clock, not the AI. Try food, beach, selfies.");
+      setDone({ groups, report: speedReport(phoneModel.phone, speed, groups) });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -47,8 +64,10 @@ export function PhoneAiScreen({ choice, onBack }: { choice: Choice; onBack(): vo
         <Text style={s.back}>‹ Home</Text>
       </Pressable>
       <Text style={s.title}>Speed test</Text>
-      <Text style={s.body}>Sorts the photos you chose on the first screen, newest first, and shows how long it took. For a battery number, unplug the phone first.</Text>
+      <Text style={s.body}>Sorts the photos from your last scan, newest first, and shows how long it took. Suggested junk is left out, as in a normal sort. For a battery number, unplug the phone and use 300 photos.</Text>
       {!sorter && <Text style={s.body}>The phone model is missing from this build. Install the Android test build.</Text>}
+
+      {!photos.length && <Text style={s.h3}>Scan your photos on the first screen, then come back here.</Text>}
 
       <View style={s.card}>
         <Text style={s.h3}>Groups, in English or Indonesian</Text>
@@ -68,7 +87,7 @@ export function PhoneAiScreen({ choice, onBack }: { choice: Choice; onBack(): vo
             </Pressable>
           ))}
         </View>
-        <Button label={working ?? "Sort on this phone"} onPress={run} disabled={!sorter || working !== null || !request.trim()} />
+        <Button label={working ?? "Sort on this phone"} onPress={run} disabled={!sorter || !photos.length || working !== null || !request.trim()} />
         {error && <Text style={s.body}>{error}</Text>}
       </View>
 
@@ -83,7 +102,7 @@ export function PhoneAiScreen({ choice, onBack }: { choice: Choice; onBack(): vo
           {done.groups.map((g) => (
             <View key={g.name} style={s.card}>
               <Text style={s.h3}>{`${g.name} (${g.photoIds.length})`}</Text>
-              <PhotoStrip ids={g.photoIds} uris={done.uris} max={60} size={72} />
+              <PhotoStrip ids={g.photoIds} uris={uris} max={60} size={72} />
             </View>
           ))}
         </>

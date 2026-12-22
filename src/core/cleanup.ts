@@ -1,4 +1,4 @@
-import { hammingDistance } from "./analysis";
+import { bitsApart, hashBits, type HashBits } from "./analysis";
 import { looksLikeScreenshot } from "./screenshots";
 import type { PhotoAnalysis, PhotoMeta } from "./types";
 
@@ -55,33 +55,39 @@ export function buildCleanupPlan(
 
   const isBlurry = (p: PhotoMeta) =>
     analysis[p.id].sharpness < blurThreshold || analysis[p.id].crispness < crispThreshold;
-  // Plain pictures (sky, sunset, night) have similar hashes, so a loose match only counts within one burst.
-  const sameShot = (a: PhotoMeta, b: PhotoMeta) => {
-    const oneBurst = !a.roughTime && !b.roughTime && Math.abs(a.takenAt - b.takenAt) <= burstMs;
-    const limit = oneBurst ? maxBurstDistance : maxDistance;
-    return hammingDistance(analysis[a.id].hash, analysis[b.id].hash) <= limit;
-  };
-
   // Best photo first; each one claims the photos that match it directly. So a cut photo always looks like the kept one.
-  // Pairwise is fine for a demo (a few thousand photos).
   const order = new Map(photos.map((p, i) => [p.id, i]));
   const byOrder = (a: { id: string }, b: { id: string }) => order.get(a.id)! - order.get(b.id)!;
-  let left = [...candidates].sort(
+  const ranked = [...candidates].sort(
     (a, b) => Number(isBlurry(a)) - Number(isBlurry(b)) || analysis[b.id].sharpness - analysis[a.id].sharpness,
   );
+  const bits: HashBits[] = ranked.map((p) => hashBits(analysis[p.id].hash));
+  // Plain pictures (sky, sunset, night) have similar hashes, so a loose match only counts within one burst.
+  const sameShot = (i: number, j: number) => {
+    const apart = bitsApart(bits[i], bits[j]);
+    if (apart <= maxDistance) return true;
+    const [a, b] = [ranked[i], ranked[j]];
+    return apart <= maxBurstDistance && !a.roughTime && !b.roughTime && Math.abs(a.takenAt - b.takenAt) <= burstMs;
+  };
+
   const bursts: Burst[] = [];
-  while (left.length) {
-    const [best, ...rest] = left;
-    const matches = rest.filter((p) => sameShot(best, p));
+  const claimed = new Uint8Array(ranked.length);
+  // Compares every pair, so nothing slow may go in the inner loop.
+  ranked.forEach((best, i) => {
+    if (claimed[i]) return;
+    const matches: PhotoMeta[] = [];
+    for (let j = i + 1; j < ranked.length; j++) {
+      if (claimed[j] || !sameShot(i, j)) continue;
+      claimed[j] = 1;
+      matches.push(ranked[j]);
+    }
     if (matches.length) {
       bursts.push({ bestId: best.id, ids: [best, ...matches].sort(byOrder).map((p) => p.id) });
       for (const m of matches) cutById.set(m.id, { id: m.id, reason: "duplicate", keptId: best.id });
     } else if (isBlurry(best)) {
       cutById.set(best.id, { id: best.id, reason: "blurry" });
     }
-    const claimed = new Set(matches);
-    left = rest.filter((p) => !claimed.has(p));
-  }
+  });
 
   return {
     mode: "suggest-only",

@@ -12,16 +12,21 @@ export function dHash(gray: number[]): string {
   return bits.toString(16).padStart(16, "0");
 }
 
-/** Number of bits that differ between two 16-character hex hashes. */
-export function hammingDistance(a: string, b: string): number {
-  let diff = BigInt("0x" + a) ^ BigInt("0x" + b);
-  let count = 0;
-  while (diff > 0n) {
-    count += Number(diff & 1n);
-    diff >>= 1n;
-  }
-  return count;
+/** The two 32-bit halves of a hash. */
+export type HashBits = readonly [number, number];
+export const hashBits = (hash: string): HashBits => [parseInt(hash.slice(0, 8), 16), parseInt(hash.slice(8), 16)];
+
+function ones(n: number): number {
+  n -= (n >>> 1) & 0x55555555;
+  n = (n & 0x33333333) + ((n >>> 2) & 0x33333333);
+  return Math.imul((n + (n >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24;
 }
+
+/** Number of bits that differ. Called for every pair of photos, so it has to be quick. */
+export const bitsApart = (a: HashBits, b: HashBits): number => ones(a[0] ^ b[0]) + ones(a[1] ^ b[1]);
+
+/** Number of bits that differ between two 16-character hex hashes. */
+export const hammingDistance = (a: string, b: string): number => bitsApart(hashBits(a), hashBits(b));
 
 /** Sharpness score: how much the second derivative varies. Blurry pictures score low. */
 export function laplacianVariance(gray: number[], width: number, height: number): number {

@@ -3,9 +3,9 @@
 Edge: one tap turns a messy camera roll into clean trip albums. Then sort any trip by a plain request. Free, and everything runs on the phone.
 
 ## Flow
-1. **Choose.** The latest 500 photos, a range of days, albums, or photos picked by hand (up to 2,000, newest first). `src/app/choosePhotos.ts` is the only place that decides, and nothing outside the choice is opened, sorted or suggested for removal. To find photos without a capture time in a range of days, it reads names and file dates, not pictures.
+1. **Choose.** From and To dates (date taken, both days in full, phone's time zone), albums, or photos picked by hand. No limit. The app shows the count and a rough time first, and a scan can be stopped. `src/app/choosePhotos.ts` is the only place that decides, and nothing outside the choice is read, sorted or suggested for removal. A photo with no date taken (most WhatsApp photos) uses the day in its name, else the file date, and the app says so.
 2. **Scan.** Time, GPS, fingerprint (dHash), sharpness and crispness for each. Copies in albums the app made are skipped.
-3. **Trips and junk.** Trips by time gap and place jump. Junk: screenshots, blurry, duplicates (sharpest of a burst kept).
+3. **Trips and junk.** A trip is at least 6 hours and 5 camera photos, more than 50 km from the usual places. Usual places are worked out on the phone from the scanned photos and are never saved. Screenshots and saved pictures never count. Everything else is listed by month. No place saved means no guess. The user can say "This is not a trip". Junk: screenshots, blurry, duplicates (sharpest of a burst kept). The blur check shrinks in halving steps, because one big Android shrink hides smears.
 4. **Review.** Every suggestion is shown and ticked. The user can untick any of them, and the app remembers that. Only ticked photos are removed, and Android asks once more.
 5. **Sort a trip by request.** Ready made groups or typed words, English or common Indonesian.
    - "By day" uses the time only.

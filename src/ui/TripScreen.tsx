@@ -22,9 +22,14 @@ interface Props {
   sorter: PhoneSorter | null;
   tz: number;
   onBack(): void;
+  /** Only for a trip: moves its photos back to everyday. */
+  onNotTrip?(): void;
 }
 
 export function TripScreen(p: Props) {
+  const junk = new Set(p.cleanup.cuts.map((c) => c.id));
+  const good = p.photos.filter((x) => !junk.has(x.id));
+  const left = p.photos.length - good.length;
   const [request, setRequest] = useState("");
   const [working, setWorking] = useState<string | null>(null);
   const [result, setResult] = useState<SortTripResult | null>(null);
@@ -93,14 +98,15 @@ export function TripScreen(p: Props) {
   return (
     <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
       <Pressable onPress={p.onBack} accessibilityRole="button">
-        <Text style={s.back}>‹ Trips</Text>
+        <Text style={s.back}>‹ Back</Text>
       </Pressable>
       <Text style={s.title}>{p.title}</Text>
-      <Text style={s.small}>{p.photos.length} photos</Text>
-      {!result && <PhotoStrip ids={p.photos.map((x) => x.id)} uris={p.uris} max={18} size={56} />}
+      <Text style={s.small}>{`${good.length} photo${good.length === 1 ? "" : "s"}${left ? `. ${left} suggested as junk, left out.` : ""}`}</Text>
+      {p.onNotTrip && <Button label="This is not a trip" kind="ghost" onPress={p.onNotTrip} disabled={working !== null} />}
+      {!result && <PhotoStrip ids={good.map((x) => x.id)} uris={p.uris} max={18} size={56} />}
 
       <View style={s.card}>
-        <Text style={s.h3}>How should I sort this trip?</Text>
+        <Text style={s.h3}>How should I sort these?</Text>
         <TextInput
           style={s.input}
           value={request}

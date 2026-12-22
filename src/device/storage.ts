@@ -19,3 +19,26 @@ export async function rememberAlbum(id: string): Promise<void> {
 export const loadKept = () => loadIds(KEPT);
 
 export const saveKept = (ids: Iterable<string>) => AsyncStorage.setItem(KEPT, JSON.stringify([...ids]));
+
+const NOT_TRIPS = "notTrips.v1";
+export type TimeSpan = { start: number; end: number };
+
+/** Trips the user said are not trips. */
+export async function loadNotTrips(): Promise<TimeSpan[]> {
+  try {
+    const value: unknown = JSON.parse((await AsyncStorage.getItem(NOT_TRIPS)) ?? "[]");
+    return Array.isArray(value) ? value.filter((t) => typeof t?.start === "number" && typeof t?.end === "number") : [];
+  } catch {
+    return [];
+  }
+}
+export const saveNotTrips = (spans: TimeSpan[]) => AsyncStorage.setItem(NOT_TRIPS, JSON.stringify(spans));
+
+const SCAN_SPEED = "msPerPhoto.v1";
+const FIRST_GUESS_MS = 150;
+
+/** How long this phone needed per photo in the last scan. */
+export async function loadScanSpeed(): Promise<number> {
+  return Number(await AsyncStorage.getItem(SCAN_SPEED)) || FIRST_GUESS_MS;
+}
+export const saveScanSpeed = (ms: number) => AsyncStorage.setItem(SCAN_SPEED, String(ms));

@@ -1,14 +1,14 @@
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, BackHandler, View } from "react-native";
-import { tripTitle } from "./src/core/albums";
 import { buildCleanupPlan, type CleanupPlan } from "./src/core/cleanup";
-import { RECENT, sortableTrips, type Choice, type SortableTrip } from "./src/core/choice";
+import { isReady, lastDays, type Choice, type Found } from "./src/core/choice";
 import { toggleKept, withoutKept, type Kept } from "./src/core/review";
+import { photoSets, type PhotoSet } from "./src/core/trips";
 import type { PhotoMeta } from "./src/core/types";
 import { phoneModel } from "./src/device/phoneModel";
-import { corrections, loadKept, saveKept } from "./src/device/storage";
-import { askAccess, deletePhotos, photoAccess, scanLibrary, selectMorePhotos } from "./src/device/scan";
+import { corrections, loadKept, loadNotTrips, loadScanSpeed, saveKept, saveNotTrips, saveScanSpeed, type TimeSpan } from "./src/device/storage";
+import { askAccess, countChosen, deletePhotos, photoAccess, scanLibrary, selectMorePhotos, type Access } from "./src/device/scan";
 import { createPhoneSorter } from "./src/phoneAi/runSort";
 import { HomeScreen } from "./src/ui/HomeScreen";
 import { PhoneAiScreen } from "./src/ui/PhoneAiScreen";
@@ -17,21 +17,18 @@ import { ReviewScreen } from "./src/ui/ReviewScreen";
 import { TripScreen } from "./src/ui/TripScreen";
 import { s } from "./src/ui/theme";
 
-const RECENT_LIMIT = 500;
-/** For a choice of dates, albums or picked photos. */
-const CHOSEN_LIMIT = 2000;
+const NO_JUNK: CleanupPlan = { mode: "suggest-only", cuts: [], bursts: [] };
 
 interface Scan {
   photos: PhotoMeta[];
   uris: Record<string, string>;
-  trips: SortableTrip[];
-  more: boolean;
+  notes: string[];
   /** All suggestions, also the ones the user unticked. */
   plan: CleanupPlan;
   kept: Kept;
 }
 
-type Route = { name: "home" } | { name: "trip"; index: number } | { name: "review" } | { name: "phone-ai" } | { name: "pick" };
+type Route = { name: "home" } | { name: "sort"; set: PhotoSet; isTrip: boolean } | { name: "review" } | { name: "phone-ai" } | { name: "pick" };
 
 export default function App() {
   // One sorter for the whole app, so a photo is read once however often a trip is sorted.
@@ -40,9 +37,12 @@ export default function App() {
   const [route, setRoute] = useState<Route>({ name: "home" });
   const [progress, setProgress] = useState<string | null>(null);
   const [scan, setScan] = useState<Scan | null>(null);
-  const [choice, setChoice] = useState<Choice>(RECENT);
-  const [someOnly, setSomeOnly] = useState(false);
-  const limit = choice.kind === "recent" ? RECENT_LIMIT : CHOSEN_LIMIT;
+  const [choice, setChoice] = useState<Choice>(() => ({ kind: "dates", ...lastDays(30, Date.now()) }));
+  const [access, setAccess] = useState<Access>("none");
+  const [found, setFound] = useState<Found | null>(null);
+  const [msPerPhoto, setMsPerPhoto] = useState(0);
+  const [notTrips, setNotTrips] = useState<TimeSpan[]>([]);
+  const stop = useRef(false);
 
   const [learned, setLearned] = useState(0);
   useEffect(() => {
@@ -65,8 +65,30 @@ export default function App() {
   }, [route]);
 
   useEffect(() => {
-    photoAccess().then((a) => setSomeOnly(a === "some"));
+    photoAccess().then(setAccess);
+    loadScanSpeed().then(setMsPerPhoto);
+    loadNotTrips().then(setNotTrips);
   }, []);
+
+  // Count again when the choice changes. Before the first permission there is nothing to count yet.
+  useEffect(() => {
+    let old = false;
+    setFound(null);
+    if (!scan && access !== "none" && isReady(choice)) countChosen(choice).then((f) => !old && setFound(f), () => {});
+    return () => {
+      old = true;
+    };
+  }, [choice, scan, access]);
+
+  const sets = useMemo(() => scan && photoSets(scan.photos, notTrips, tz), [scan?.photos, notTrips, tz]);
+  const plan = useMemo(() => scan && withoutKept(scan.plan, scan.kept), [scan]);
+
+  function rejectTrip({ start, end }: PhotoSet) {
+    const next = [...notTrips, { start, end }];
+    setNotTrips(next);
+    saveNotTrips(next);
+    setRoute({ name: "home" });
+  }
 
   /** An old scan may hold photos that are not in the new choice, so it goes. */
   function choose(next: Choice) {
@@ -75,15 +97,16 @@ export default function App() {
   }
 
   async function allowed(): Promise<boolean> {
-    const access = await askAccess();
-    setSomeOnly(access === "some");
-    if (access === "none") Alert.alert("Permission needed", "Allow photo access so the app can look at your photos on this phone.");
-    return access !== "none";
+    const now = await askAccess();
+    setAccess(now);
+    if (now === "none") Alert.alert("Permission needed", "Allow photo access so the app can look at your photos on this phone.");
+    return now !== "none";
   }
 
   async function selectMore() {
-    setSomeOnly((await selectMorePhotos()) === "some");
+    setAccess(await selectMorePhotos());
     setScan(null);
+    setChoice({ ...choice }); // Counts again: the same choice may now hold more photos.
   }
 
   async function changeKind(next: Choice) {
@@ -92,12 +115,32 @@ export default function App() {
   }
 
   async function runScan() {
-    if (!(await allowed())) return;
+    // The first press only asks for access, so the count is on screen before a scan starts.
+    if (access === "none") {
+      await allowed();
+      return;
+    }
+    stop.current = false;
     setProgress("Starting...");
     try {
-      const { photos, analysis, uris, more } = await scanLibrary(choice, limit, (d, t) => setProgress(`Looking at photo ${d} of ${t}`));
+      const start = performance.now();
+      const { photos, analysis, uris, chosen, unchecked } = await scanLibrary(
+        choice,
+        (d, t) => setProgress(`Looking at photo ${d} of ${t}`),
+        () => stop.current,
+      );
+      if (photos.length >= 20) {
+        const ms = (performance.now() - start) / photos.length;
+        setMsPerPhoto(ms);
+        saveScanSpeed(ms);
+      }
+      const notes = [
+        ...(!photos.length && !stop.current ? ["No photos found there."] : []),
+        ...(photos.length < chosen && stop.current ? [`Stopped. Only the newest ${photos.length} of ${chosen} photos were scanned.`] : []),
+        ...(unchecked ? [`${unchecked} photos could not be checked for blur or duplicates.`] : []),
+      ];
       const kept = new Set(await loadKept());
-      setScan({ photos, uris, more, trips: sortableTrips(photos, choice), plan: buildCleanupPlan(photos, analysis), kept });
+      setScan({ photos, uris, notes, plan: buildCleanupPlan(photos, analysis), kept });
     } catch (e) {
       Alert.alert("Could not scan", e instanceof Error ? e.message : String(e));
     } finally {
@@ -123,19 +166,19 @@ export default function App() {
   }
 
   let screen: React.ReactNode;
-  if (route.name === "trip" && scan) {
-    const trip = scan.trips[route.index];
-    const ids = new Set(trip.photoIds);
+  if (route.name === "sort" && scan && plan) {
+    const { set, isTrip } = route;
+    const ids = new Set(set.photoIds);
     screen = (
       <TripScreen
-        key={route.index}
-        title={tripTitle(trip, tz)}
+        title={set.title}
         photos={scan.photos.filter((p) => ids.has(p.id))}
-        cleanup={withoutKept(scan.plan, scan.kept)}
+        cleanup={plan}
         uris={scan.uris}
         sorter={sorter}
         tz={tz}
         onBack={() => setRoute({ name: "home" })}
+        onNotTrip={isTrip ? () => rejectTrip(set) : undefined}
       />
     );
   } else if (route.name === "review" && scan) {
@@ -150,12 +193,13 @@ export default function App() {
       />
     );
   } else if (route.name === "phone-ai") {
-    screen = <PhoneAiScreen choice={choice} onBack={() => setRoute({ name: "home" })} />;
+    screen = (
+      <PhoneAiScreen photos={scan?.photos ?? []} cleanup={plan ?? NO_JUNK} uris={scan?.uris ?? {}} onBack={() => setRoute({ name: "home" })} />
+    );
   } else if (route.name === "pick") {
     screen = (
       <PickScreen
         picked={choice.kind === "picked" ? choice.ids : []}
-        max={CHOSEN_LIMIT}
         onBack={() => setRoute({ name: "home" })}
         onDone={(ids) => {
           choose({ kind: "picked", ids });
@@ -166,22 +210,24 @@ export default function App() {
   } else {
     screen = (
       <HomeScreen
-        scanLimit={RECENT_LIMIT}
         choice={choice}
         onChoice={changeKind}
         onPick={async () => {
           if (await allowed()) setRoute({ name: "pick" });
         }}
-        someOnly={someOnly}
+        found={found}
+        msPerPhoto={msPerPhoto}
+        access={access}
         onSelectMore={selectMore}
-        cutAt={scan?.more ? limit : null}
-        scanned={scan?.photos.length ?? null}
         progress={progress}
-        trips={scan?.trips ?? null}
-        plan={scan?.plan ?? null}
-        tz={tz}
         onScan={runScan}
-        onOpenTrip={(index) => setRoute({ name: "trip", index })}
+        onStop={() => {
+          stop.current = true;
+        }}
+        notes={scan?.notes ?? []}
+        sets={sets}
+        plan={plan}
+        onOpen={(set, isTrip) => setRoute({ name: "sort", set, isTrip })}
         onReviewJunk={() => setRoute({ name: "review" })}
         learned={learned}
         onForget={forget}
