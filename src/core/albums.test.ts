@@ -50,6 +50,9 @@ describe("createLabel", () => {
   it("says more when some albums were made already", () => {
     expect(createLabel([album("a", 2)], true)).toBe("Create 1 more album, copy 2 photos");
   });
+  it("says move when the photos will move", () => {
+    expect(createLabel([album("a", 2)], false, "move")).toBe("Create 1 album, move 2 photos");
+  });
   it("asks for a tick when there is nothing to create", () => {
     expect(createLabel([], false)).toBe("Tick an album to create it");
   });
@@ -61,6 +64,12 @@ describe("albumsText", () => {
     expect(albumsText(plan, 2, 3)).toBe(
       'Your gallery now has 2 new albums with 3 photos, such as "1 to 3 Jun 2026 - food". The photos were copied, so the originals are still where they were. Some gallery apps put new albums further down the list. Tap Undo to remove them.',
     );
+  });
+  it("says what was moved, and what was copied because it could not be put back", () => {
+    expect(albumsText(plan, 2, 3, { moved: 3, mustCopy: 0 })).toBe(
+      'Your gallery now has 2 new albums with 3 photos, such as "1 to 3 Jun 2026 - food". 3 photos were moved out of their old folder. Some gallery apps put new albums further down the list. Tap Undo to put everything back.',
+    );
+    expect(albumsText(plan, 2, 3, { moved: 2, mustCopy: 1 })).toContain("2 photos were moved out of their old folder. 1 photo was copied instead, because Android would not let the app put it back later.");
   });
   it("is honest when some photos could not be copied", () => {
     expect(albumsText(plan, 2, 2)).toMatch(/^Only 2 of 3 photos could be copied\. Your gallery now has 2 new albums with 2 photos/);
