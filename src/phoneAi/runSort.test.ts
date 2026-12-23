@@ -122,6 +122,15 @@ describe("createPhoneSorter", () => {
     expect(r.groups).toEqual([{ name: "Not sure", photoIds: ["1", "2"] }]);
     expect(calls.people).toBe(0);
   });
+  it("does not open such a picture again for the next request about people", async () => {
+    const opened: string[] = [];
+    const { model } = fake({ imageVector: async () => [0, 0, -1], openAhead: (uri) => void opened.push(uri) });
+    const s = createPhoneSorter(model, now, undefined, none);
+    await s.sort("people", photos);
+    opened.length = 0;
+    await s.sort("people", photos);
+    expect(opened).toEqual([]);
+  });
 
   describe("remembering what the model saw", () => {
     const keyed = photos.map((p) => ({ ...p, key: `${p.id}|name` }));

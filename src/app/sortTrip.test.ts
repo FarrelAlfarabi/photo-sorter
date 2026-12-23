@@ -49,6 +49,18 @@ describe("sortTrip", () => {
     });
   });
 
+  it("gives each photo a key that changes when the photo was edited", async () => {
+    const keyOf = async (changedAt?: number) => {
+      const inp = input({ photos: [{ ...meta("a"), hasCameraExif: false, changedAt }] });
+      await sortTrip(inp);
+      return vi.mocked(inp.sorter!.sort).mock.calls[0][1][0].key;
+    };
+    expect(await keyOf(5)).toBe(await keyOf(5));
+    expect(await keyOf(5)).not.toBe(await keyOf(6));
+    // A scan saved by an older version does not say when the photo was changed.
+    expect(await keyOf()).toBeUndefined();
+  });
+
   it("does not trust the date of a photo that lost its camera data", async () => {
     const inp = input({ photos: [{ ...meta("a"), hasCameraExif: false }] });
     await sortTrip(inp);

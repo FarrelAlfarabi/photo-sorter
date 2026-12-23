@@ -24,6 +24,7 @@ describe("toPhotoMeta", () => {
   });
 
   it("reads GPS from the asset info", () => {
+    expect(toPhotoMeta(asset, {}).changedAt).toBe(asset.modificationTime);
     const m = toPhotoMeta(asset, { location: { latitude: -6.2, longitude: 106.8 } });
     expect([m.lat, m.lon]).toEqual([-6.2, 106.8]);
   });
