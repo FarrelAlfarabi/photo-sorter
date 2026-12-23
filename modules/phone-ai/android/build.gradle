@@ -20,6 +20,7 @@ dependencies {
   implementation 'androidx.activity:activity-ktx:1.11.0'
   implementation 'com.davemorrissey.labs:subsampling-scale-image-view-androidx:3.10.0' // Zooming. Apache 2.0.
   implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.32.0'
+  testImplementation 'junit:junit:4.13.2'
 }
 
 // The two big model files are not in git.

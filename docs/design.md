@@ -9,7 +9,7 @@ Edge: tap a busy period, name it, and sort it into albums by your own words. Fre
    - Place and time zone are only an extra clue, from one photo a day for the newest 365 days with photos (`src/core/places.ts`). They add calm periods away from home and a short note on the card. Without them nothing is lost.
    - Saved on the phone: names, dates and hidden periods. Places are never saved.
 2. **Or choose.** From and To dates (date taken, both days in full, phone's time zone), albums, or photos picked by hand. No limit. The app shows the count and a rough time first, and a scan can be stopped. `src/app/choosePhotos.ts` is the only place that decides, and no picture outside the choice is opened, sorted or suggested for removal. A photo with no date taken (most WhatsApp photos) uses the day in its name, else the file date, and the app says so.
-3. **Scan.** Time, GPS, fingerprint (dHash), sharpness and crispness for each. Copies in albums the app made are skipped.
+3. **Scan.** Time, GPS, fingerprint (dHash), sharpness and crispness for each. Copies in albums the app made are skipped. Three photos are opened at once (`src/app/ahead.ts`), and JPEG files at a half or less of their size when that is still big enough (`PhotoReader.kt`).
 4. **Junk.** Screenshots, blurry, duplicates (sharpest of a burst kept). The blur check shrinks in halving steps, because one big Android shrink hides smears.
 5. **Review.** Every suggestion is shown and ticked. The user can untick any of them, and the app remembers that. Only ticked photos are removed, and Android asks once more. Removed means moved to the phone's trash, which Android keeps for about 30 days. The app needs Android 11 or newer for this.
    - Two photos are duplicates when they look the same (dHash) and a 90 by 80 grey copy matches almost perfectly, or when they were taken within 10 seconds and nothing in them changed. For that the app lines the two grey copies up (small moves, 5% zoom), then looks at each part: one part that differs, like a person who walked in, keeps both. The review shows the photo that stays next to its duplicates.
@@ -22,9 +22,14 @@ Edge: tap a busy period, name it, and sort it into albums by your own words. Fre
    - Of near identical photos only the best fit is shown. The result says how many were left out.
    - YOLOX-Nano decides if there are people in the photo. It only runs when the request asks for people.
    - An unclear photo can take the group of the photos taken within 5 minutes and 200 m, if most agree and it nearly fits.
+   - The next two photos are opened while the model reads this one.
+   - What the models saw is saved on the phone (`src/phoneAi/seen.ts`), so a photo is read once. An edited photo is read again. A photo from the scan of an older app version has no edit time, so it is not saved.
    - Junk goes in no group. The result says how many photos were left out.
-7. **Fix mistakes.** Tap a photo, pick the right group. That photo stays there next time, and photos that look much like it are pulled the same way. Saved on the phone, can be reset on the home screen.
-8. **Albums.** One album per group, photos copied (never moved). The copy keeps its date, its place and the file date (`Gallery.kt`), and the app counts the copies in Android's list before it says they are there. Undo moves only the copies the app made to the trash. It never touches the album folder, so photos the user added stay.
+7. **Look and fix.** Any group, Not sure or the whole moment opens as a grid (`PhotoViewer.tsx`). Tap a photo to see it large, swipe, zoom, or go full screen. Move one photo from there, or select several in the grid. A moved photo stays there next time, and photos that look much like it are pulled the same way. Saved on the phone, can be reset on the home screen.
+8. **Albums.** The user picks which groups become an album, and copy or move. Copy is the default.
+   - **Copy.** The copy keeps its date, its place and the file date (`Gallery.kt`), and the app counts the copies in Android's list before it says they are there. Undo moves only the copies the app made to the trash. It never touches the album folder, so photos the user added stay.
+   - **Move.** Android asks once if the app may change the photos. The file is renamed into the new folder, not copied, so a stop halfway cannot lose it (`src/app/moveAlbums.ts`). The old folders are written down before the first photo moves. Undo puts each photo back under its old name. Android lets apps put photos only in DCIM and Pictures, so a photo from elsewhere, such as WhatsApp's own folder, is copied instead: it could never go back.
+   - Undo works for the albums made last. "Open my gallery" opens the first screen of the gallery app, since no way to open one album works in all of them.
 9. **What is saved.** The last scan, choices and the albums made last, on the phone only. Google backup is off. A saved photo must match by number, name and date, because Android can give a number to another photo.
 
 ## Long jobs
@@ -49,5 +54,5 @@ The app has no internet permission, so Android itself blocks any upload. No acco
 - The numbers for a busy day come from made up galleries, not from real ones.
 - Someone who takes very many photos every day gets few suggestions. Choosing dates by hand always works.
 - Speed and battery of the 1.3.0 model on a real phone are unknown.
-- What the AI saw is kept in memory. Closing the app means reading the photos again for the next sort. The scan itself is saved.
+- What Google Photos backup does with moved photos was not tested. New folders may need to be turned on in its settings.
 - UI screens have no automated tests.
