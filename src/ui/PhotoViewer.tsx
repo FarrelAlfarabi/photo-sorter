@@ -37,12 +37,14 @@ interface Props {
 export function PhotoViewer(p: Props) {
   const { width } = useWindowDimensions();
   const [large, setLarge] = useState(p.startAt);
+  /** Full screen: only the photo. */
+  const [bare, setBare] = useState(false);
   const at = stayAt(large, p.ids.length);
   // From a large photo back to the grid, but straight out when the user never saw the grid.
   const back = () => (at !== null && p.startAt === null ? setLarge(null) : p.onClose());
   return (
-    <Modal visible animationType="none" onRequestClose={back} statusBarTranslucent navigationBarTranslucent>
-      {at === null ? <Grid {...p} width={width} onOpen={setLarge} /> : <Large {...p} at={at} width={width} onAt={setLarge} onBack={back} />}
+    <Modal visible animationType="none" onRequestClose={bare ? () => setBare(false) : back} statusBarTranslucent navigationBarTranslucent>
+      {at === null ? <Grid {...p} width={width} onOpen={setLarge} /> : <Large {...p} at={at} width={width} onAt={setLarge} onBack={back} bare={bare} onBare={setBare} />}
     </Modal>
   );
 }
@@ -111,9 +113,8 @@ function Grid({ title, ids, uris, actionsFor, actionsTitle, canSelect, onClose, 
 }
 
 /** One photo at a time. Swipe for the next one, pinch or double tap to zoom, tap once to hide everything else. */
-function Large({ ids, uris, at, width, onAt, onBack, note, actionsFor, actionsTitle }: Props & { at: number; width: number; onAt(index: number): void; onBack(): void }) {
+function Large({ ids, uris, at, width, onAt, onBack, note, actionsFor, actionsTitle, bare, onBare }: Props & { at: number; width: number; onAt(index: number): void; onBack(): void; bare: boolean; onBare(bare: boolean): void }) {
   const first = useRef(at).current;
-  const [bare, setBare] = useState(false);
   const id = ids[at];
   return (
     <View style={styles.dark}>
@@ -134,7 +135,7 @@ function Large({ ids, uris, at, width, onAt, onBack, note, actionsFor, actionsTi
           <View style={{ width, height: "100%" }}>
             {/* Quick to load, and it stays when the zoom view cannot open this kind of file. */}
             <Image source={{ uri: uris[item] }} resizeMethod="resize" resizeMode="contain" style={StyleSheet.absoluteFill} />
-            {index === at && <ZoomPhoto key={uris[item]} uri={uris[item]} onPress={() => setBare(!bare)} style={StyleSheet.absoluteFill} />}
+            {index === at && <ZoomPhoto key={uris[item]} uri={uris[item]} onPress={() => onBare(!bare)} style={StyleSheet.absoluteFill} />}
           </View>
         )}
       />
@@ -145,7 +146,7 @@ function Large({ ids, uris, at, width, onAt, onBack, note, actionsFor, actionsTi
             onBack={onBack}
             light
             right={
-              <Pressable onPress={() => setBare(true)} accessibilityRole="button" accessibilityLabel="Full screen" style={styles.full}>
+              <Pressable onPress={() => onBare(true)} accessibilityRole="button" accessibilityLabel="Full screen" style={styles.full}>
                 <Icon name="full" color="#fff" />
               </Pressable>
             }

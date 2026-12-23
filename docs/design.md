@@ -27,12 +27,18 @@ Edge: tap a busy period, name it, and sort it into albums by your own words. Fre
    - The next two photos are opened while the model reads this one.
    - What the models saw is saved on the phone (`src/phoneAi/seen.ts`), so a photo is read once. An edited photo is read again. A photo from the scan of an older app version has no edit time, so it is not saved.
    - Junk goes in no group. The result says how many photos were left out.
-7. **Look and fix.** Any group, Not sure or the whole moment opens as a grid (`PhotoViewer.tsx`). Tap a photo to see it large, swipe, zoom, or go full screen. Move one photo from there, or select several in the grid. A moved photo stays there next time, and photos that look much like it are pulled the same way. Saved on the phone, can be reset on the home screen.
+7. **Look and fix.** Any group, Not sure or the whole moment opens as a grid (`PhotoViewer.tsx`). Tap a photo to see it large, swipe, zoom, or go full screen. Move one photo from there, or select several in the grid. A moved photo stays there next time, and photos that look much like it are pulled the same way. Saved on the phone, can be reset in More.
 8. **Albums.** The user picks which groups become an album, and copy or move. Copy is the default.
    - **Copy.** The copy keeps its date, its place and the file date (`Gallery.kt`), and the app counts the copies in Android's list before it says they are there. Undo moves only the copies the app made to the trash. It never touches the album folder, so photos the user added stay.
    - **Move.** Android asks once if the app may change the photos. The file is renamed into the new folder, not copied, so a stop halfway cannot lose it (`src/app/moveAlbums.ts`). The old folders are written down before the first photo moves. Undo puts each photo back under its old name. Android lets apps put photos only in DCIM and Pictures, so a photo from elsewhere, such as WhatsApp's own folder, is copied instead: it could never go back.
    - Undo works for the albums made last. "Open my gallery" opens the first screen of the gallery app, since no way to open one album works in all of them.
 9. **What is saved.** The last scan, choices and the albums made last, on the phone only. Google backup is off. A saved photo must match by number, name and date, because Android can give a number to another photo.
+
+## Screens
+- Three tabs: **Sort** (last scan, moments, choose photos), **Clean up** (junk in the whole gallery) and **More** (albums made last, moments on or off, what the app learned, speed test).
+- One step per screen, with one main button at the bottom. Sorting has two steps: pick the groups, then check the albums. Copy or move is asked only when the user taps Create.
+- Android's back button goes one step back: full screen, photo, grid, result, groups, first tab.
+- Photos bring the colour. Green is for what can be tapped, red only for the trash. Shared parts are in `Screen.tsx`, `Button.tsx`, `Icon.tsx` and `theme.ts`: use those before making a new look.
 
 ## Long jobs
 A scan never starts by itself, only from a button that says so.
@@ -57,4 +63,4 @@ The app has no internet permission, so Android itself blocks any upload. No acco
 - Someone who takes very many photos every day gets few suggestions. Choosing dates by hand always works.
 - Speed and battery of the 1.3.0 model on a real phone are unknown.
 - What Google Photos backup does with moved photos was not tested. New folders may need to be turned on in its settings.
-- UI screens have no automated tests.
+- UI screens have no automated tests. They were checked in a browser with a fake phone, and on a simulated Android phone.
