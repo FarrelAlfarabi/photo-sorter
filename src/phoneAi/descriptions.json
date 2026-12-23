@@ -1,16 +1,13 @@
 [
-  { "names": ["city", "cities", "town"], "phrases": ["city", "a city street", "city buildings", "a skyscraper"] },
-  { "names": ["nature", "nature scenery"], "phrases": ["nature landscape", "a forest", "a waterfall", "a lake", "mountains"] },
-  { "names": ["museum", "museums"], "phrases": ["an exhibit in a museum"] },
-  { "names": ["animal", "animals"], "phrases": ["animals", "an animal", "a bird", "a pet"] },
-  { "names": ["hotel room", "hotel rooms", "hotel", "hotels"], "phrases": ["hotel room", "a hotel room", "a bed in a hotel room"] },
-  { "names": ["beach", "beaches"], "phrases": ["beach", "a beach"] },
-  { "names": ["temple", "temples"], "phrases": ["temples", "a temple"] },
-  { "names": ["sunset", "sunsets"], "phrases": ["sunsets", "a sunset"] },
-  { "names": ["flower", "flowers"], "phrases": ["flowers", "a flower"] },
-  {
-    "names": ["selfie", "selfies"],
-    "phrases": ["selfies", "a selfie"],
-    "rivals": ["a portrait of a person", "a portrait of a child", "a family photo", "a professional portrait", "a person posing", "a child", "a couple"]
-  }
+  {"names": ["city", "cities", "town"], "phrases": ["city", "a city street", "city buildings", "a skyscraper", "the outside of a building"]},
+  {"names": ["nature", "nature scenery"], "phrases": ["nature landscape", "a forest", "a waterfall", "a lake", "mountains", "a grassy field", "a river", "a park with trees", "a rice field"]},
+  {"names": ["museum", "museums"], "phrases": ["an exhibit in a museum"], "rivals": ["a shopping mall", "a movie poster"]},
+  {"names": ["animal", "animals"], "phrases": ["animals", "an animal", "a bird", "a pet", "animals in a zoo", "fish in an aquarium"]},
+  {"names": ["hotel room", "hotel rooms", "hotel", "hotels"], "phrases": ["a hotel room", "a bed in a hotel room"], "rivals": ["a hotel building", "a house", "a balcony", "a restaurant", "a cafe", "an elevator lobby", "a sign in a park", "a prayer room", "a person lying on a bed"]},
+  {"names": ["beach", "beaches"], "phrases": ["beach", "a beach"]},
+  {"names": ["temple", "temples"], "phrases": ["temples", "a temple"], "rivals": ["a white building", "a house", "an old colonial building", "a farm", "a gate of a shopping street", "a garden"]},
+  {"names": ["sunset", "sunsets"], "phrases": ["sunsets", "a sunset"]},
+  {"names": ["flower", "flowers"], "phrases": ["flowers", "a flower"]},
+  {"names": ["selfie", "selfies"], "phrases": ["selfies", "a selfie"], "rivals": ["a portrait of a person", "a portrait of a child", "a family photo", "a professional portrait", "a person posing", "a child", "a couple", "a person looking at a phone", "a person holding a phone", "people sitting on a train", "a person sitting", "a man using his phone", "someone looking down at a smartphone"]},
+  {"names": ["mountain", "mountains"], "phrases": ["mountains", "a view of mountains in the distance", "a mountain behind a town"]}
 ]

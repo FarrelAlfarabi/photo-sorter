@@ -17,7 +17,7 @@ export interface WordGroup {
 }
 
 /** How far a group must beat everyday words. Set on one half of the test photos, then checked on the other half. Higher means more Not sure. */
-export const SURE_ENOUGH = 2.1;
+export const SURE_ENOUGH = 2.3;
 /** A rival may fit this much better before the photo leaves the group. */
 const RIVAL_LEAD = 0.5;
 
