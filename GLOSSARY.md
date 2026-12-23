@@ -1,12 +1,12 @@
 # Glossary
 
-- **Trip**: a time the user was away from their usual area, shown by the places saved in their photos. Without saved places nothing is called a trip. _Avoid_: calling any run of dates a trip.
-- **Usual area**: where the user normally is, such as home or work. _Avoid_: home, because a user can have more than one.
-- **Everyday photos**: photos that belong to no trip. They can still be sorted.
+- **Moment**: a busy period in the user's photos, found mainly from dates. The user corrects its dates and names it, and the app never says what it was. _Avoid_: trip, because the app cannot know that.
+- **Busy day**: a day with far more camera photos than the user usually takes around that time.
+- **Usual area**: where the user normally is, such as home or work. Only an extra clue: being away from it can add a calm moment. _Avoid_: home, because a user can have more than one.
 - **Group**: photos that match one part of a request. A photo is in one group only.
 - **Album**: a group saved in the phone's gallery. _Avoid_: folder.
 - **Remove**: put a photo in the phone's trash, where it can still be brought back for a while. _Avoid_: delete, which means gone for good.
-- **Burst**: photos of the same shot: copies (hash distance 3 bits or less), or taken within 10 seconds of each other and 12 bits or less. One is the best shot.
+- **Burst**: photos of the same shot: copies (hash distance 3 bits or less, and the pictures themselves match), or taken within 10 seconds of each other and 12 bits or less. One is the best shot.
 - **Best shot**: the sharpest photo in a burst.
 - **Cut**: a photo the app suggests removing: blurry, screenshot, or duplicate. Always a suggestion, never automatic.
 - **Kept**: a suggested photo the user unticked. It is not deleted, and it goes back into groups and albums.
@@ -20,7 +20,7 @@
 - **Catch rate**: share of real junk the app found.
 - **Placed right**: share of the photos put in a group that belong there. The more important of the two sorting scores. Target 95%.
 - **Found**: share of the photos that belong in a group that were put there. Target 85%.
-- **Request**: what the user types to sort a trip, e.g. "food, views, selfies".
+- **Request**: what the user types to sort a moment or other chosen photos, e.g. "food, views, selfies".
 - **Not sure**: photos the sort could not place or could not open, and pictures that are not a photo. They are never put in an album.
 - **Phone model**: the picture model shipped inside the app. Runs on the phone, uploads nothing.
 - **Everyday words**: 60 common things a photo can show. A group must clearly beat them, or the photo goes to Not sure.
