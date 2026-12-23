@@ -5,6 +5,7 @@ import { known as builtIn, type Known } from "./known";
 import type { Moment } from "./neighbours";
 import { averageUnit, matchPhotos, parseGroups, promptsFor, type Match, type Vector } from "./match";
 import { biggestPerson, type PersonBox } from "./people";
+import type { Seen, SeenStore } from "./seen";
 import type { Battery, SpeedRun } from "./speed";
 import { tokenize } from "./tokenizer";
 
@@ -13,6 +14,8 @@ export interface PhoneModel {
   load(): Promise<void>;
   imageVector(uri: string): Promise<Vector>;
   textVector(tokenIds: number[]): Promise<Vector>;
+  /** Starts opening a photo in the background, so that reading it does not have to wait. Left out where it cannot. */
+  openAhead?(uri: string, people: boolean): void;
   /** Every possible person in the photo. */
   personBoxes(uri: string): Promise<PersonBox[]>;
   battery(): Promise<Battery>;
@@ -20,6 +23,8 @@ export interface PhoneModel {
 
 export interface PhonePhoto {
   id: string;
+  /** Changes when the photo does. Without it nothing is remembered for next time. */
+  key?: string;
   uri: string;
   /** When and where it was taken. Leave out when not known for sure. */
   moment?: Moment;
@@ -30,12 +35,28 @@ export type PhoneSorter = ReturnType<typeof createPhoneSorter>;
 /** Forgets everything when the app closes. */
 const noMemory = (): Corrections => createCorrections({ getItem: async () => null, setItem: async () => undefined });
 
-/** Sorts photos by typed words with nothing leaving the phone. Each photo is read once while the app is open. */
-export function createPhoneSorter(model: PhoneModel, now: () => number, corrections: Corrections = noMemory(), known: Known = builtIn) {
-  const photoVectors = new Map<string, Vector>();
+/** How many photos are opened before the model needs them. More only costs memory. */
+const AHEAD = 2;
+
+/** Sorts photos by typed words with nothing leaving the phone. With `store` each photo is read once, without it once while the app is open. */
+export function createPhoneSorter(model: PhoneModel, now: () => number, corrections: Corrections = noMemory(), known: Known = builtIn, store?: SeenStore) {
+  const photoVectors = new Map<string, Float32Array>();
   const personShares = new Map<string, number>();
   const phraseVectors = new Map<string, Vector>();
   let loaded = false;
+  let remembered: Map<string, Seen> | null = null;
+
+  /** What was saved in an earlier run of the app. */
+  async function recall(photos: PhonePhoto[]): Promise<void> {
+    if (!store) return;
+    remembered ??= await store.load().catch(() => new Map<string, Seen>());
+    for (const { id, key } of photos) {
+      const seen = key && remembered.get(key);
+      if (!seen) continue;
+      if (!photoVectors.has(id)) photoVectors.set(id, seen.vector);
+      if (!personShares.has(id) && seen.share !== undefined) personShares.set(id, seen.share);
+    }
+  }
 
   async function phraseVector(phrase: string): Promise<Vector> {
     const ready = phraseVectors.get(phrase) ?? known.word(phrase);
@@ -85,15 +106,25 @@ export function createPhoneSorter(model: PhoneModel, now: () => number, correcti
       const vectors: Record<string, Vector | null> = {};
       const shares: Record<string, number> = {};
       const notPhotos = new Set<string>();
+      await recall(photos);
+      const needsVector = (p: PhonePhoto) => !photoVectors.has(p.id);
+      const needsPeople = (p: PhonePhoto) => usesPeople && !personShares.has(p.id);
+      const unread = photos.filter((p) => needsVector(p) || needsPeople(p));
+      let opened = 0;
+      let reading = 0;
+      const saving: Promise<void>[] = [];
       for (const [i, p] of photos.entries()) {
-        const needsVector = !photoVectors.has(p.id);
-        const needsPeople = usesPeople && !personShares.has(p.id);
-        if (needsVector || needsPeople) {
+        if (p === unread[reading]) {
+          reading++;
+          for (; opened < Math.min(unread.length, reading + AHEAD); opened++) model.openAhead?.(unread[opened].uri, needsPeople(unread[opened]));
           const t = now();
           try {
-            if (needsVector) photoVectors.set(p.id, averageUnit([await model.imageVector(p.uri)]));
-            if (needsPeople) personShares.set(p.id, biggestPerson(await model.personBoxes(p.uri)));
+            if (needsVector(p)) photoVectors.set(p.id, averageUnit([await model.imageVector(p.uri)]));
+            const vector = photoVectors.get(p.id)!;
+            // Pictures of screens and papers go in no group, so who is in them does not matter.
+            if (needsPeople(p) && !known.isNotPhoto(vector)) personShares.set(p.id, biggestPerson(await model.personBoxes(p.uri)));
             perPhotoMs.push(now() - t);
+            if (store && p.key) saving.push(store.add(p.key, { vector, share: personShares.get(p.id) }).catch(() => undefined));
           } catch {
             failed++; // Shown to the user as Not sure and counted in the report.
           }
@@ -105,6 +136,7 @@ export function createPhoneSorter(model: PhoneModel, now: () => number, correcti
         if (usesPeople && share !== undefined) shares[p.id] = share;
         onProgress?.(i + 1, photos.length);
       }
+      await Promise.all(saving);
       const match = matchPhotos(groups, words, everyday, vectors, {
         personShare: shares,
         notPhotos,
