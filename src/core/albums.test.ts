@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { albumPlan, albumsText, createLabel, safeAlbumName, tripTitle } from "./albums";
+import { albumPlan, albumsText, createLabel, safeAlbumName, shortList, tripTitle } from "./albums";
 
 describe("tripTitle", () => {
   it("shows one date for a one-day trip and a range otherwise", () => {
@@ -55,6 +55,13 @@ describe("createLabel", () => {
   });
   it("asks for a tick when there is nothing to create", () => {
     expect(createLabel([], false)).toBe("Tick an album to create it");
+  });
+});
+
+describe("shortList", () => {
+  it("names the first few and counts the rest", () => {
+    expect(shortList(["a", "b"])).toBe("a, b");
+    expect(shortList(["a", "b", "c", "d", "e"])).toBe("a, b, c and 2 more");
   });
 });
 
