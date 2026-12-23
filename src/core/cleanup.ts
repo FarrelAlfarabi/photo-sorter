@@ -1,4 +1,5 @@
 import { bitsApart, hashBits, sameDetail, type HashBits } from "./analysis";
+import { isSameShot } from "./sameShot";
 import { looksLikeScreenshot } from "./screenshots";
 import type { PhotoAnalysis, PhotoMeta } from "./types";
 
@@ -30,8 +31,7 @@ export interface CleanupOptions {
   crispThreshold?: number;
   /** Hashes this many bits apart or fewer are copies of one photo, whenever they were taken. */
   maxHashDistance?: number;
-  /** A looser limit for shots taken within `burstSeconds` of each other. */
-  maxBurstDistance?: number;
+  /** Shots taken this close together may differ by a small move of the hand, but nothing in them may have changed. */
   burstSeconds?: number;
 }
 
@@ -46,7 +46,6 @@ export function buildCleanupPlan(
   const blurThreshold = opts.blurThreshold ?? 20;
   const crispThreshold = opts.crispThreshold ?? 0.3;
   const maxDistance = opts.maxHashDistance ?? 3;
-  const maxBurstDistance = opts.maxBurstDistance ?? 12;
   const burstMs = (opts.burstSeconds ?? 10) * 1000;
 
   const cutById = new Map<string, Cut>();
@@ -65,13 +64,14 @@ export function buildCleanupPlan(
     (a, b) => Number(isBlurry(a)) - Number(isBlurry(b)) || analysis[b.id].sharpness - analysis[a.id].sharpness,
   );
   const bits: HashBits[] = ranked.map((p) => hashBits(analysis[p.id].hash));
-  // Plain pictures (sky, receipts, chats) have similar hashes. So the picture itself must match too, or both must be from one burst.
+  // Plain pictures (sky, receipts, chats) have similar hashes, so the picture itself must always match too.
   const sameShot = (i: number, j: number) => {
-    const apart = bitsApart(bits[i], bits[j]);
-    if (apart > Math.max(maxDistance, maxBurstDistance)) return false;
     const [a, b] = [ranked[i], ranked[j]];
-    if (apart <= maxDistance && sameDetail(analysis[a.id].detail, analysis[b.id].detail) >= SAME_DETAIL) return true;
-    return apart <= maxBurstDistance && !a.roughTime && !b.roughTime && Math.abs(a.takenAt - b.takenAt) <= burstMs;
+    const oneBurst = Math.abs(a.takenAt - b.takenAt) <= burstMs && !a.roughTime && !b.roughTime;
+    const alike = bitsApart(bits[i], bits[j]) <= maxDistance;
+    if (!oneBurst && !alike) return false;
+    const [mine, theirs] = [analysis[a.id].detail, analysis[b.id].detail];
+    return (alike && sameDetail(mine, theirs) >= SAME_DETAIL) || (oneBurst && isSameShot(mine, theirs));
   };
 
   const bursts: Burst[] = [];

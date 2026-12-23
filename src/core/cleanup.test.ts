@@ -9,7 +9,8 @@ const A = "0000000000000000";
 const A_NEAR = "0000000000000003"; // 2 bits away
 const FAR = "ffffffffffffffff";
 const PICTURE = Uint8Array.from({ length: 7200 }, (_, i) => (i * 37) % 251);
-const an = (hash: string, sharpness = 500, crispness = 0.6): PhotoAnalysis => ({ hash, sharpness, crispness, detail: PICTURE });
+const OTHER_PICTURE = Uint8Array.from({ length: 7200 }, (_, i) => (i * 91) % 233);
+const an = (hash: string, sharpness = 500, crispness = 0.6): PhotoAnalysis => ({ hash, sharpness, crispness, detail: hash === FAR ? OTHER_PICTURE : PICTURE });
 
 describe("buildCleanupPlan", () => {
   it("keeps everything when nothing is wrong", () => {
