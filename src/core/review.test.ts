@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CleanupPlan } from "./cleanup";
-import { reviewSections, toggleKept, withoutKept } from "./review";
+import { reviewRows, reviewSections, toggleKept, withoutKept } from "./review";
 
 const plan: CleanupPlan = {
   mode: "suggest-only",
@@ -58,5 +58,26 @@ describe("reviewSections", () => {
       { reason: "duplicate", ids: ["d1", "d2"] },
     ]);
     expect(reviewSections({ ...plan, cuts: [] })).toEqual([]);
+  });
+});
+
+describe("reviewRows", () => {
+  it("puts the photo that is kept in front of its duplicates, so the user can compare", () => {
+    const two: CleanupPlan = { ...plan, cuts: [...plan.cuts, { id: "e1", reason: "duplicate", keptId: "other" }] };
+    expect(reviewRows(two, 3).filter((r) => r.reason === "duplicate")).toEqual([
+      { reason: "duplicate", keptId: "best", cells: [{ id: "d1", number: 1 }, { id: "d2", number: 2 }], title: true },
+      { reason: "duplicate", keptId: "other", cells: [{ id: "e1", number: 3 }], title: false },
+    ]);
+  });
+  it("shows the kept photo again on every row of a long set", () => {
+    const cuts = ["a", "b", "c"].map((id) => ({ id, reason: "duplicate" as const, keptId: "best" }));
+    expect(reviewRows({ ...plan, cuts }, 3).map((r) => [r.keptId, r.cells.map((c) => c.id)])).toEqual([["best", ["a", "b"]], ["best", ["c"]]]);
+  });
+  it("fills rows for the other reasons and loses no photo", () => {
+    const cuts = Array.from({ length: 7 }, (_, i) => ({ id: `p${i}`, reason: "blurry" as const }));
+    const rows = reviewRows({ ...plan, cuts }, 3);
+    expect(rows.map((r) => r.cells.length)).toEqual([3, 3, 1]);
+    expect(rows.map((r) => r.title)).toEqual([true, false, false]);
+    expect(rows.flatMap((r) => r.cells.map((c) => c.number))).toEqual([1, 2, 3, 4, 5, 6, 7]);
   });
 });
