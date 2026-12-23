@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.provider.MediaStore
+import android.view.WindowInsets
 import expo.modules.kotlin.activityresult.AppContextActivityResultLauncher
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.functions.Coroutine
@@ -61,6 +62,12 @@ class PhoneAiModule : Module() {
     Name("PhoneAi")
 
     Constant("phone") { "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}" }
+
+    // Height of Android's own buttons at the bottom, which lie over the app. Null when Android does not say yet.
+    Function("bottomBar") {
+      val window = appContext.currentActivity?.window
+      window?.decorView?.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())?.let { it.bottom / context.resources.displayMetrics.density.toDouble() }
+    }
 
     AsyncFunction("load") {
       if (imageModel == null) imageModel = open("image.onnx")

@@ -23,6 +23,10 @@ const RIVAL_LEAD = 0.5;
 
 const FILLER =
   /^((please\s+)?(sort|group|split|put)(\s+(them|photos|my photos))?\s+(into|by)|(tolong\s+)?(urutkan|kelompokkan|pisahkan|bagi|sortir|atur)(\s+(foto|gambar)(\s+(saya|ku|aku))?)?\s+(ke\s+dalam|ke|menjadi|jadi|berdasarkan))\s+/i;
+
+/** The groups the user tapped and the ones typed, as one request. Typed words come last, since an "and" there ends a list. */
+export const requestOf = (tapped: string[], typed: string): string => [...tapped, typed.trim().replace(FILLER, "")].filter(Boolean).join(", ");
+
 const AND = /\s+(?:and|dan)\s+/i;
 
 /**

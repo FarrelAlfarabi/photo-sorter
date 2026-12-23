@@ -9,6 +9,11 @@ interface Scanner {
   smallCopy(uri: string): Promise<Uint8Array>;
 }
 
+interface Screen {
+  /** How much of the bottom of the screen Android's own buttons cover. Null when not known yet. */
+  bottomBar(): number | null;
+}
+
 interface Notices {
   workStarted(title: string): void;
   workProgress(text: string, done: number, total: number): void;
@@ -30,4 +35,4 @@ interface Gallery extends FilePhone {
   openGallery(): Promise<void>;
 }
 
-export const phoneModel = requireOptionalNativeModule<PhoneModel & SeenFile & Scanner & Gallery & Notices & { phone: string }>("PhoneAi");
+export const phoneModel = requireOptionalNativeModule<PhoneModel & SeenFile & Scanner & Gallery & Notices & Screen & { phone: string }>("PhoneAi");

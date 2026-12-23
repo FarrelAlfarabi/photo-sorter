@@ -47,11 +47,12 @@ export function albumPlan(tripName: string, groups: Group[], opts: { skip?: stri
 const many = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const photosIn = (plan: AlbumPlanItem[]) => plan.reduce((sum, a) => sum + a.photoIds.length, 0);
 
-/** Albums are copies and copies take space, so the button says how many. `more`: some albums were made already. */
-export function createLabel(plan: AlbumPlanItem[], more: boolean, how: "copy" | "move" = "copy"): string {
-  if (!plan.length) return "Tick an album to create it";
-  return `Create ${many(plan.length, more ? "more album" : "album")}, ${how} ${many(photosIn(plan), "photo")}`;
-}
+/** Opens the choice between copy and move. `more`: some albums were made already. */
+export const createLabel = (plan: AlbumPlanItem[], more: boolean): string =>
+  plan.length ? `Create ${many(plan.length, more ? "more album" : "album")}` : "Tick an album first";
+
+/** The last tap says what happens to how many photos. */
+export const goLabel = (plan: AlbumPlanItem[], how: "copy" | "move"): string => `${how === "copy" ? "Copy" : "Move"} ${many(photosIn(plan), "photo")}`;
 
 /** Album names for one line of text. */
 export const shortList = (names: string[]): string => names.slice(0, 3).join(", ") + (names.length > 3 ? ` and ${names.length - 3} more` : "");

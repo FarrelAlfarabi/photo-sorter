@@ -1,25 +1,42 @@
-import { useMemo, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { useEffect, useMemo, useState, type RefObject } from "react";
+import { Alert, Image, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { runJob } from "../app/job";
+import type { MadeAlbums } from "../app/madeAlbums";
 import { leftOutText, sortTrip, type SortTripResult } from "../app/sortTrip";
-import { albumPlan, albumsText, createLabel, shortList } from "../core/albums";
+import { albumPlan, albumsText, createLabel, goLabel } from "../core/albums";
 import type { CleanupPlan } from "../core/cleanup";
-import { movePhotos, NOT_SURE } from "../core/groups";
+import { movePhotos, NOT_SURE, type Group } from "../core/groups";
 import type { PhotoMeta } from "../core/types";
 import { movesFor, whereIs, wholeSet } from "../core/viewer";
 import { askNotifications, jobPhone } from "../device/jobPhone";
-import type { MadeAlbums } from "../app/madeAlbums";
 import { createAlbums, openGallery, type CreatedAlbums } from "../device/scan";
-import { parseGroups } from "../phoneAi/match";
+import { READY_GROUPS } from "../phoneAi/describe";
+import { parseGroups, requestOf } from "../phoneAi/match";
 import type { PhoneSorter } from "../phoneAi/runSort";
-import { Button } from "./Button";
-import { GroupButtons } from "./GroupButtons";
-import { GroupCard } from "./GroupCard";
-import { PhotoStrip } from "./PhotoStrip";
+import { Button, Link } from "./Button";
+import { Tick } from "./ChooseScreen";
+import { Icon } from "./Icon";
 import { PhotoViewer } from "./PhotoViewer";
-import { s } from "./theme";
+import { Row, Screen, Sheet, Working, type Work } from "./Screen";
+import { colors, s, SIDE } from "./theme";
+
+const GAP = 12;
+const HOW = [
+  { how: "copy", icon: "copy", title: "Copy", text: "The originals stay where they are. Copies use extra space." },
+  { how: "move", icon: "move", title: "Move", text: "The originals leave their old folder. No extra space. Undo puts them back." },
+] as const;
+
+/** The groups the user asks for. */
+export interface Wish {
+  tapped: string[];
+  typed: string;
+  byDay: boolean;
+}
 
 interface Props {
+  /** Kept outside, so it is still there after a look at the junk, and for the next moment. */
+  wish: Wish;
+  onWish(wish: Wish): void;
   title: string;
   photos: PhotoMeta[];
   cleanup: CleanupPlan;
@@ -36,24 +53,48 @@ interface Props {
   /** What the scan did not do, in plain words. */
   notes: string[];
   onReview(): void;
+  /** Android's back button asks here first. True when this screen went a step back itself. */
+  back: RefObject<(() => boolean) | null>;
 }
 
+/** Two steps: choose the groups, then look at the result and make albums of it. */
 export function SortScreen(p: Props) {
+  const { width } = useWindowDimensions();
+  const cell = (width - 2 * SIDE - GAP) / 2;
   const junk = new Set(p.cleanup.cuts.map((c) => c.id));
   const good = p.photos.filter((x) => !junk.has(x.id));
   const left = p.photos.length - good.length;
-  const [request, setRequest] = useState("");
-  const [working, setWorking] = useState<string | null>(null);
+  const [step, setStep] = useState<"groups" | "result">("groups");
+  const { tapped, typed, byDay } = p.wish;
+  const setWish = (change: Partial<Wish>) => p.onWish({ ...p.wish, byDay: false, ...change });
+  const request = byDay ? "by day" : requestOf(tapped, typed);
+  const [work, setWork] = useState<Work | null>(null);
   const [result, setResult] = useState<SortTripResult | null>(null);
   const [made, setMade] = useState<MadeAlbums | null>(null);
-  /** The request that gave the result on screen. The text box may have changed since. */
+  /** What happened when the albums were made. */
+  const [said, setSaid] = useState("");
+  /** The request that gave the result on screen. The groups may have changed since. */
   const [sortedBy, setSortedBy] = useState("");
   /** What the user is looking at in full. `name` null is every photo on this screen. */
-  const [open, setOpen] = useState<{ name: string | null; at: number | null } | null>(null);
-
+  const [open, setOpen] = useState<{ name: string | null } | null>(null);
   /** Groups the user does not want as an album. */
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
+  /** The panel that asks: copy or move. */
+  const [asking, setAsking] = useState(false);
   const [how, setHow] = useState<"copy" | "move">("copy");
+
+  function goBack(): boolean {
+    if (step === "groups" || work) return false;
+    setStep("groups");
+    return true;
+  }
+  useEffect(() => {
+    p.back.current = goBack;
+    return () => {
+      p.back.current = null;
+    };
+  });
+  const back = () => goBack() || p.onBack();
 
   // Day groups come from the clock, so there is nothing to correct. Albums that exist would not follow a move.
   const canMove = result?.source === "phone-ai" && !made;
@@ -66,28 +107,29 @@ export function SortScreen(p: Props) {
   const plan = albumPlan(p.title, albums, { skip: [...skipped] });
 
   async function run() {
-    if (!request.trim() || working !== null) return;
+    if (!request || work) return;
     setResult(null);
     setMade(null);
     setSkipped(new Set());
-    setWorking("Getting ready...");
+    setWork({ text: "Getting ready..." });
     try {
       await askNotifications();
       const job = {
         title: "Sorting photos",
         doneTitle: "Photos sorted",
         doneText: () => `${p.title} is ready. Open the app to see the groups.`,
-        onProgress: (d: number, t: number) => setWorking(`Reading photo ${d} of ${t}`),
+        onProgress: (d: number, t: number) => setWork({ text: `Reading photo ${d} of ${t}`, done: d, total: t }),
       };
       const out = await runJob(jobPhone, job, (onProgress) =>
         sortTrip({ request, photos: p.photos, cleanup: p.cleanup, uris: p.uris, sorter: p.sorter, tzOffsetMinutes: p.tz, onProgress }),
       );
       setResult(out);
       setSortedBy(request);
+      setStep("result");
     } catch (e) {
       Alert.alert("Could not sort", e instanceof Error ? e.message : String(e));
     } finally {
-      setWorking(null);
+      setWork(null);
     }
   }
 
@@ -105,27 +147,16 @@ export function SortScreen(p: Props) {
     setSkipped(next);
   }
 
-  function askAlbums() {
-    if (how === "copy") return makeAlbums();
-    Alert.alert(
-      "Move these photos?",
-      "They leave their old folder, such as Camera. Undo puts them back, until you make other albums. Google Photos may not back up new folders by itself, so let your backup finish first. Try it with a few photos the first time.",
-      [
-        { text: "Cancel", style: "cancel" },
-        { text: "Move", onPress: makeAlbums },
-      ],
-    );
-  }
-
   async function makeAlbums() {
     const verb = how === "move" ? "Moving" : "Copying";
+    setAsking(false);
     try {
-      setWorking("Creating albums...");
+      setWork({ text: "Creating albums..." });
       const job = {
         title: "Creating albums",
         doneTitle: "Albums created",
         doneText: (now: CreatedAlbums | null) => (now?.there ? `${now.there} photo${now.there === 1 ? " is" : "s are"} in new albums.` : null),
-        onProgress: (d: number, t: number) => setWorking(`${verb} photo ${d} of ${t}`),
+        onProgress: (d: number, t: number) => setWork({ text: `${verb} photo ${d} of ${t}`, done: d, total: t }),
       };
       const now = await runJob(jobPhone, job, (onProgress) => createAlbums(plan, how, onProgress, made ?? undefined));
       if (!now) return Alert.alert("Nothing was moved", "Your photos are all still where they were.");
@@ -134,119 +165,149 @@ export function SortScreen(p: Props) {
       const more = now.made.names.length - (made?.names.length ?? 0);
       setMade(now.made);
       p.onMade(now.made);
-      Alert.alert("Albums created", albumsText(plan, more, now.there, now));
+      setSaid(albumsText(plan, more, now.there, now));
     } catch (e) {
       Alert.alert("Could not create albums", e instanceof Error ? e.message : String(e));
     } finally {
-      setWorking(null);
+      setWork(null);
     }
   }
 
   async function undo() {
-    if (made) setMade(await p.onUndo(made));
+    if (!made) return;
+    const left = await p.onUndo(made);
+    if (left !== made) setSaid("");
+    setMade(left);
   }
 
-  return (
-    <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
-      <Pressable onPress={p.onBack} accessibilityRole="button">
-        <Text style={s.back}>‹ Back</Text>
-      </Pressable>
-      <Text style={s.title}>{p.title}</Text>
-      <Text style={s.small}>{`${good.length} photo${good.length === 1 ? "" : "s"}${left ? `. ${left} suggested as junk, left out.` : ""}`}</Text>
-      {p.notes.map((note) => (
-        <Text key={note} style={s.small}>{note}</Text>
-      ))}
-      {left > 0 && !result && <Button label="Review suggested junk" kind="ghost" onPress={p.onReview} disabled={working !== null} />}
-      {!result && <PhotoStrip ids={good.map((x) => x.id)} uris={p.uris} max={18} size={56} />}
-
-      <View style={s.card}>
-        <Text style={s.h3}>How should I sort these?</Text>
-        <TextInput
-          style={s.input}
-          value={request}
-          onChangeText={setRequest}
-          placeholder="e.g. food, views, selfies"
-          maxLength={300}
-          returnKeyType="go"
-          onSubmitEditing={() => run()}
-        />
-        <Text style={s.small}>Tap groups, or type your own in English or Indonesian.</Text>
-        <GroupButtons request={request} onChange={setRequest} />
-        <Button label="Or sort by day" kind="ghost" onPress={() => setRequest("by day")} />
-        <Button label={working ?? "Sort"} onPress={() => run()} disabled={!request.trim() || working !== null} />
-        <Text style={s.small}>Each photo is read once and remembered on this phone, so sorting again is quick.</Text>
-      </View>
-
-      {working && (
-        <View style={s.card}>
-          <ActivityIndicator />
-          <Text style={[s.body, { textAlign: "center" }]}>{working}</Text>
-        </View>
-      )}
-
-      {result && !working && (
-        <View style={{ gap: 12 }}>
-          <Text style={s.small}>
-            {result.source === "time" ? "Sorted by the time each photo was taken." : "Sorted by the AI on this phone."}
-            {result.unread > 0 && ` ${result.unread} could not be opened and went to Not sure.`}
-          </Text>
-          {leftOutText(result.leftOut) !== "" && <Text style={s.small}>{leftOutText(result.leftOut)}</Text>}
-          {made && (
-            <View style={s.card}>
-              <Text style={s.h3}>These albums are in your gallery now</Text>
-              <Text style={s.body}>{`Look under Albums in your gallery for: ${shortList(made.names)}.`}</Text>
-              <Button label="Open my gallery" onPress={() => openGallery().catch(() => Alert.alert("No gallery app found", "Open your gallery app from the phone's home screen."))} />
-              <Button label="Undo albums" kind="ghost" onPress={undo} />
-            </View>
-          )}
-          {albums.length > 0 && (
-            <View style={s.card}>
-              <Text style={s.h3}>{made ? "Make more albums" : "This is only a preview"}</Text>
-              <Text style={s.body}>{made ? "These groups are not in your gallery yet." : "Nothing in your gallery has changed yet. Check the groups, and tap Create on a group to skip or pick it."}</Text>
-              <View style={s.row}>
-                {(["copy", "move"] as const).map((x) => (
-                  <Pressable key={x} style={[s.chip, how === x && s.chipOn]} onPress={() => setHow(x)} accessibilityRole="radio" accessibilityState={{ checked: how === x }}>
-                    <Text style={how === x ? s.chipOnText : s.chipText}>{x === "copy" ? "Copy photos" : "Move photos"}</Text>
-                  </Pressable>
-                ))}
-              </View>
-              <Text style={s.small}>
-                {how === "copy" ? "The originals stay where they are. Copies use extra space." : "The originals go to the new albums and leave their old folder. No extra space. Undo puts them back."}
-              </Text>
-              <Button label={createLabel(plan, made !== null, how)} onPress={askAlbums} disabled={!plan.length} />
-              {albums.length > 1 && (
-                <Button
-                  label={plan.length ? "Skip all, then pick the ones I want" : "Pick all albums"}
-                  kind="ghost"
-                  onPress={() => setSkipped(new Set(plan.length ? albums.map((g) => g.name) : []))}
-                />
-              )}
-            </View>
-          )}
-          <Button label={`View all ${everyPhoto.length} photos together`} kind="ghost" onPress={() => setOpen({ name: null, at: null })} />
-          <Text style={s.small}>
-            {canMove ? "Tap a photo to see it large. Wrong group? Move it from there, or open the group and select several. The app learns from it, on this phone only." : "Tap a photo to see it large."}
-          </Text>
-          {result.groups.map((g) => (
-            <GroupCard
-              key={g.name}
-              group={g}
-              uris={p.uris}
-              onOpen={(at) => setOpen({ name: g.name, at })}
-              tick={g.name === NOT_SURE ? undefined : { on: !skipped.has(g.name), onToggle: () => toggleAlbum(g.name) }}
-              made={isMade(g.name)}
+  if (step === "groups" || !result) {
+    return (
+      <Screen
+        title={p.title}
+        onBack={back}
+        foot={work ? <Working work={work} /> : <Button label={`Sort ${good.length} photo${good.length === 1 ? "" : "s"}`} onPress={run} disabled={!request || !good.length} />}
+      >
+        {p.notes.map((note) => (
+          <Text key={note} style={s.small}>{note}</Text>
+        ))}
+        <View style={[{ gap: 16 }, work && s.buttonDisabled]} pointerEvents={work ? "none" : "auto"}>
+          <Text style={s.title}>Which albums do you want?</Text>
+          <View style={s.wrap}>
+            {READY_GROUPS.map((g) => (
+              <Chip
+                key={g}
+                label={g}
+                on={!byDay && tapped.includes(g)}
+                onPress={() => setWish({ tapped: tapped.includes(g) ? tapped.filter((x) => x !== g) : [...tapped, g] })}
+              />
+            ))}
+          </View>
+          <View style={{ gap: 8 }}>
+            <Text style={s.h3}>Your own words</Text>
+            <TextInput
+              style={s.input}
+              value={typed}
+              onChangeText={(text) => setWish({ typed: text })}
+              placeholder="e.g. sushi, my bike, kucing"
+              accessibilityLabel="Your own words"
+              maxLength={300}
+              returnKeyType="done"
             />
-          ))}
-          {albums.length > 0 && <Button label={createLabel(plan, made !== null, how)} onPress={askAlbums} disabled={!plan.length} />}
-          <Text style={s.small}>Photos in "Not sure" are left where they are.</Text>
+            <Text style={s.small}>English or Indonesian, with commas between them.</Text>
+          </View>
+          <View style={{ gap: 8 }}>
+            <Text style={s.h3}>Or without the AI</Text>
+            <View style={s.wrap}>
+              <Chip label="One album per day" on={byDay} onPress={() => setWish({ byDay: !byDay })} />
+            </View>
+          </View>
+          {left > 0 && <Row icon="trash" title={`${left} look like junk`} text="Left out of the albums. Tap to check them." onPress={p.onReview} />}
         </View>
+      </Screen>
+    );
+  }
+
+  const show = (g: Group) => {
+    const done = isMade(g.name);
+    const on = !skipped.has(g.name);
+    return (
+      <View key={g.name} style={{ width: cell }}>
+        <Pressable onPress={() => setOpen({ name: g.name })} accessibilityRole="button" accessibilityLabel={`Open ${g.name}, ${g.photoIds.length} photos`} style={({ pressed }) => pressed && { opacity: 0.6 }}>
+          <Image source={{ uri: p.uris[g.photoIds[0]] }} resizeMethod="resize" style={[s.photo, { width: cell, height: cell }, !on && !done && { opacity: 0.4 }]} />
+          <Text style={[s.h3, { marginTop: 8 }]} numberOfLines={1}>{g.name}</Text>
+          <Text style={s.small}>{done ? `${g.photoIds.length}, in your gallery` : g.photoIds.length}</Text>
+        </Pressable>
+        {!done && (
+          <Pressable onPress={() => toggleAlbum(g.name)} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={`Create album ${g.name}`} style={styles.tick}>
+            <Tick on={on} />
+          </Pressable>
+        )}
+      </View>
+    );
+  };
+  const unsure = result.groups.find((g) => g.name === NOT_SURE && g.photoIds.length > 0);
+
+  return (
+    <>
+      <Screen
+        // Starts at the top again when albums were made, because the news is there.
+        key={made ? `made ${said}` : "result"}
+        title={p.title}
+        onBack={back}
+        right={albums.length > 1 && !work ? <Link label={plan.length ? "Untick all" : "Tick all"} onPress={() => setSkipped(new Set(plan.length ? albums.map((g) => g.name) : []))} /> : undefined}
+        foot={
+          work ? (
+            <Working work={work} />
+          ) : albums.length ? (
+            <Button label={createLabel(plan, made !== null)} onPress={() => setAsking(true)} disabled={!plan.length} />
+          ) : undefined
+        }
+      >
+        {made && (
+          <View style={styles.made}>
+            <View style={s.row}>
+              <Icon name="check" color={colors.brand} />
+              <Text style={[s.h3, { flex: 1 }]}>Your albums are ready</Text>
+            </View>
+            {said !== "" && <Text style={s.small}>{said}</Text>}
+            <Button label="Open my gallery" kind={albums.length ? "ghost" : "main"} onPress={() => openGallery().catch(() => Alert.alert("No gallery app found", "Open your gallery app from the phone's home screen."))} />
+            <View style={{ alignItems: "center" }}>
+              <Link label="Undo" says="Undo albums" onPress={undo} />
+            </View>
+          </View>
+        )}
+        {!made && <Text style={s.body}>{albums.length ? "Nothing in your gallery has changed yet. Tap an album to look inside." : "No photo fits these groups. Go back and try other ones."}</Text>}
+        <View style={styles.grid}>{result.groups.filter((g) => g.name !== NOT_SURE && g.photoIds.length > 0).map(show)}</View>
+        <View>
+          {unsure && <Row uri={p.uris[unsure.photoIds[0]]} title={`Not sure (${unsure.photoIds.length})`} text="These stay where they are. Open to place them yourself." onPress={() => setOpen({ name: NOT_SURE })} />}
+          <Row uri={p.uris[everyPhoto[0]]} title={`All photos (${everyPhoto.length})`} text="See where each one went" onPress={() => setOpen({ name: null })} />
+        </View>
+        {leftOutText(result.leftOut) !== "" && <Text style={s.small}>{leftOutText(result.leftOut)}</Text>}
+        {result.unread > 0 && <Text style={s.small}>{`${result.unread} could not be opened and went to Not sure.`}</Text>}
+      </Screen>
+      {asking && (
+        <Sheet title={createLabel(plan, made !== null)} onClose={() => setAsking(false)}>
+          <View accessibilityRole="radiogroup" style={{ gap: 8 }}>
+            {HOW.map((x) => (
+              <Pressable key={x.how} onPress={() => setHow(x.how)} accessibilityRole="radio" accessibilityState={{ checked: how === x.how }} style={[styles.how, how === x.how && { borderColor: colors.brand, backgroundColor: colors.brandSoft }]}>
+                <Icon name={x.icon} color={how === x.how ? colors.brand : colors.muted} />
+                <View style={{ flex: 1 }}>
+                  <Text style={s.h3}>{x.title}</Text>
+                  <Text style={s.small}>{x.text}</Text>
+                </View>
+              </Pressable>
+            ))}
+          </View>
+          {how === "move" && <Text style={s.small}>Try it with a few photos first. Google Photos may not back up new folders by itself, so let your backup finish before you move. Undo works until you make other albums.</Text>}
+          <Button label={goLabel(plan, how)} onPress={makeAlbums} />
+        </Sheet>
       )}
-      {result && open && (
+      {open && (
         <PhotoViewer
-          title={open.name ?? p.title}
+          title={open.name ?? "All photos"}
           ids={open.name === null ? everyPhoto : (result.groups.find((g) => g.name === open.name)?.photoIds ?? [])}
           uris={p.uris}
-          startAt={open.at}
+          startAt={null}
           note={(id) => whereIs(id, result.groups, p.cleanup.cuts)}
           actionsTitle="Move to"
           actionsFor={(ids) => (canMove ? movesFor(ids, result.groups, order).map((to) => ({ label: to, run: () => move(ids, to) })) : [])}
@@ -254,6 +315,22 @@ export function SortScreen(p: Props) {
           onClose={() => setOpen(null)}
         />
       )}
-    </ScrollView>
+    </>
   );
 }
+
+function Chip({ label, on, onPress }: { label: string; on: boolean; onPress(): void }) {
+  return (
+    <Pressable style={[s.chip, on && s.chipOn]} onPress={onPress} accessibilityRole="checkbox" accessibilityState={{ checked: on }}>
+      <Text style={on ? s.chipOnText : s.chipText}>{label}</Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  grid: { flexDirection: "row", flexWrap: "wrap", columnGap: GAP, rowGap: 20 },
+  /** Bigger than it looks, so it is easy to hit. */
+  tick: { position: "absolute", top: 0, right: 0, width: 52, height: 52, alignItems: "center", justifyContent: "center" },
+  made: { backgroundColor: colors.soft, borderRadius: 16, padding: 16, gap: 8 },
+  how: { flexDirection: "row", gap: 16, padding: 16, borderRadius: 16, borderWidth: 2, borderColor: colors.line },
+});

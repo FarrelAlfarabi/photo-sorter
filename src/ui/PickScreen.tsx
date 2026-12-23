@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { FlatList, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { newestAssets } from "../device/scan";
 import { Button } from "./Button";
-import { colors, s } from "./theme";
+import { Tick } from "./ChooseScreen";
+import { Foot, TopBar } from "./Screen";
+import { colors, s, SIDE } from "./theme";
 
 const STEP = 400;
 
@@ -37,13 +39,8 @@ export function PickScreen({ picked, onBack, onDone }: Props) {
 
   return (
     <View style={{ flex: 1 }}>
-      <View style={styles.head}>
-        <Pressable onPress={onBack} accessibilityRole="button">
-          <Text style={s.back}>‹ Back</Text>
-        </Pressable>
-        <Text style={s.title}>Pick photos</Text>
-        <Text style={s.body}>{photos && !photos.length ? "No photos found." : "Tap the photos to scan. Newest first."}</Text>
-      </View>
+      <TopBar title={ids.size ? `${ids.size} picked` : "Pick photos"} onBack={onBack} />
+      {photos?.length === 0 && <Text style={[s.body, { padding: SIDE }]}>No photos found.</Text>}
       <FlatList
         data={photos ?? []}
         extraData={ids}
@@ -62,26 +59,23 @@ export function PickScreen({ picked, onBack, onDone }: Props) {
               style={styles.cell}
             >
               <Image source={{ uri: item.uri }} resizeMethod="resize" style={[styles.photo, on && styles.photoOn]} />
-              {on && (
-                <View style={styles.tick}>
-                  <Text style={s.chipOnText}>✓</Text>
-                </View>
-              )}
+              <View style={styles.tick}>
+                <Tick on={on} />
+              </View>
             </Pressable>
           );
         }}
       />
-      <View style={s.foot}>
+      <Foot>
         <Button label={ids.size ? `Use ${ids.size} photo${ids.size === 1 ? "" : "s"}` : "Nothing picked"} onPress={() => onDone([...ids])} disabled={!ids.size} />
-      </View>
+      </Foot>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  head: { padding: 16, paddingTop: 28, gap: 12 },
   cell: { width: "25%", aspectRatio: 1, padding: 2 },
   photo: { flex: 1, borderRadius: 6, backgroundColor: colors.line },
   photoOn: { borderWidth: 4, borderColor: colors.brand },
-  tick: { position: "absolute", top: 6, right: 6, width: 24, height: 24, borderRadius: 12, backgroundColor: colors.brand, alignItems: "center", justifyContent: "center" },
+  tick: { position: "absolute", top: 6, right: 6 },
 });

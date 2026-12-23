@@ -1,138 +1,125 @@
-import { Pressable, ScrollView, Text, View } from "react-native";
-import { isReady, scanText, type Choice, type Found } from "../core/choice";
-import type { CleanupPlan } from "../core/cleanup";
-import { shortList } from "../core/albums";
-import { madeCount, type MadeAlbums } from "../app/madeAlbums";
+import { useState } from "react";
+import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import type { PhotoSet, PhotoSets } from "../core/days";
-import type { Access } from "../device/scan";
-import { Button } from "./Button";
-import { ChooseCard } from "./ChooseCard";
-import { MomentsCard, type MomentCard } from "./MomentsCard";
-import { s } from "./theme";
+import { momentTitle, type Moment } from "../core/moments";
+import { Button, Link } from "./Button";
+import { Icon } from "./Icon";
+import { Row, Working, type Work } from "./Screen";
+import { colors, s, SIDE } from "./theme";
+
+export type MomentCard = Moment & { name?: string };
+const AT_FIRST = 6;
+const GAP = 12;
 
 interface Props {
+  /** The last scan. Null when there is none. */
+  sets: PhotoSets | null;
+  uris: Record<string, string>;
+  /** Suggested as junk, so not counted with the photos to sort. */
+  junk: ReadonlySet<string>;
+  notes: string[];
+  work: Work | null;
+  onStop(): void;
+  onOpen(set: PhotoSet): void;
+  /** False until the user asks for moments. */
+  findMoments: boolean;
+  onFindMoments(): void;
   /** Null while the dates are being read. */
   moments: MomentCard[] | null;
-  hiddenMoments: number;
   onMoment(moment: MomentCard): void;
-  onShowHidden(): void;
-  onAllow(): void;
-  /** The user said yes to reading the dates of all photos. */
-  findMoments: boolean;
-  onFindMoments(on: boolean): void;
-  choice: Choice;
-  onChoice(choice: Choice): void;
-  onPick(): void;
-  /** Null while counting, or when the app may not see photos yet. */
-  found: Found | null;
-  msPerPhoto: number;
-  access: Access;
-  onSelectMore(): void;
-  progress: string | null;
-  onScan(): void;
-  onStop(): void;
-  /** What the last scan did not do, in plain words. */
-  notes: string[];
-  sets: PhotoSets | null;
-  /** Suggestions the user has not unticked. */
-  plan: CleanupPlan | null;
-  onOpen(set: PhotoSet): void;
-  onReviewJunk(): void;
-  /** The albums the app made last, or null. */
-  made: MadeAlbums | null;
-  onUndoAlbums(made: MadeAlbums): void;
-  /** How many photos the user has moved to another group. */
-  learned: number;
-  onForget(): void;
-  onPhoneAi(): void;
-  onFindJunk(): void;
+  onChoose(): void;
 }
 
+/** The first tab: go on with the last scan, tap a moment, or choose photos. */
 export function HomeScreen(p: Props) {
-  const counts = p.plan?.cuts.reduce<Record<string, number>>((acc, c) => ({ ...acc, [c.reason]: (acc[c.reason] ?? 0) + 1 }), {}) ?? {};
-  const junk = new Set(p.plan?.cuts.map((c) => c.id));
-  const busy = p.progress !== null;
-
-  const row = (set: PhotoSet) => {
-    const count = set.photoIds.filter((id) => !junk.has(id)).length;
-    return (
-      <Pressable key={`${set.title} ${set.start}`} onPress={() => p.onOpen(set)} disabled={busy} accessibilityRole="button" style={{ paddingVertical: 8 }}>
-        <Text style={s.h3}>{set.title}</Text>
-        <Text style={s.small}>{count} {count === 1 ? "photo" : "photos"} · tap to sort</Text>
-      </Pressable>
-    );
-  };
+  const [shown, setShown] = useState(AT_FIRST);
+  const { width } = useWindowDimensions();
+  const cell = (width - 2 * SIDE - GAP) / 2;
+  const busy = p.work !== null;
+  const all = p.sets?.all;
+  const count = (set: PhotoSet) => set.photoIds.filter((id) => !p.junk.has(id)).length;
+  const photos = (n: number) => `${n} photo${n === 1 ? "" : "s"}`;
 
   return (
-    <ScrollView contentContainerStyle={s.scroll}>
-      <Text style={s.title}>Photo Sorter</Text>
-      <Text style={s.body}>Cleans up and sorts the photos of a trip, a wedding or any other days, into groups you name yourself.</Text>
-      <Text style={s.small}>Everything runs on this phone. The app cannot use the internet, so your photos cannot leave it.</Text>
-
-      {p.access === "none" ? (
-        <Button label="Let the app see my photos" onPress={p.onAllow} />
-      ) : (
-        <>
+    <ScrollView contentContainerStyle={styles.body}>
+      <Text style={s.title} accessibilityRole="header">Photo Sorter</Text>
+      {p.work && <Working work={p.work} onStop={p.onStop} />}
       {p.notes.map((note) => (
-        <Text key={note} style={s.body}>{note}</Text>
+        <Text key={note} style={s.small}>{note}</Text>
       ))}
-      {p.sets?.all && p.plan && (
-        <View style={s.card}>
-          <Text style={s.h2}>Your last scan</Text>
-          {row(p.sets.all)}
-          {p.sets.months.map((m) => row(m))}
-          <Text style={s.body}>
-            {`Blurry: ${counts.blurry ?? 0}   Screenshots: ${counts.screenshot ?? 0}   Duplicates: ${counts.duplicate ?? 0}`}
-          </Text>
-          <Text style={s.small}>These are left out of the groups. Nothing is removed until you confirm.</Text>
-          <Button label="Review suggested junk" kind="ghost" onPress={p.onReviewJunk} disabled={busy} />
+
+      {all && (
+        <View style={styles.last}>
+          <Row uri={p.uris[all.photoIds.find((id) => !p.junk.has(id)) ?? all.photoIds[0]]} title={`Continue with ${all.title}`} text={`${photos(count(all))}, scanned and ready to sort`} onPress={() => p.onOpen(all)} disabled={busy} />
+          {p.sets!.months.length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.row}>
+              {p.sets!.months.map((m) => (
+                <Pressable key={`${m.title} ${m.start}`} onPress={() => p.onOpen(m)} disabled={busy} accessibilityRole="button" style={[s.chip, { backgroundColor: colors.bg }]}>
+                  <Text style={s.chipText}>{`${m.title} (${count(m)})`}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
         </View>
       )}
-      {p.access === "some" && (
-        <View style={s.card}>
-          <Text style={s.body}>Android only lets this app see the photos you selected. Moments and every choice below look inside those.</Text>
-          <Button label="Select more photos" kind="ghost" onPress={p.onSelectMore} disabled={busy} />
-        </View>
-      )}
-          <MomentsCard on={p.findMoments} onTurn={p.onFindMoments} moments={p.moments} hidden={p.hiddenMoments} disabled={busy} onOpen={p.onMoment} onShowHidden={p.onShowHidden} />
-      <ChooseCard choice={p.choice} onChoice={p.onChoice} onPick={p.onPick} disabled={busy} />
-      {p.found && isReady(p.choice) && <Text style={s.body}>{scanText(p.found, p.msPerPhoto)}</Text>}
-      {busy ? (
+
+      {p.findMoments ? (
         <>
-          <Text style={[s.h3, { textAlign: "center" }]}>{p.progress}</Text>
-          <Button label="Stop" kind="ghost" onPress={p.onStop} />
+          <View>
+            <Text style={s.h2} accessibilityRole="header">Moments</Text>
+            <Text style={s.small}>
+              {!p.moments ? "Checking dates for new moments. This is not a scan." : p.moments.length ? "Days when you took many more photos than usual. Tap one to sort it." : "No days stand out. Choose your photos below."}
+            </Text>
+          </View>
+          <View style={styles.grid}>
+            {p.moments?.slice(0, shown).map((m) => (
+              <Pressable
+                key={`${m.from} ${m.to}`}
+                onPress={() => p.onMoment(m)}
+                disabled={busy}
+                accessibilityRole="button"
+                accessibilityLabel={`${momentTitle(m)}, ${photos(m.count)}`}
+                style={({ pressed }) => [{ width: cell }, (pressed || busy) && { opacity: 0.5 }]}
+              >
+                <Image source={{ uri: m.previews[0]?.uri }} resizeMethod="resize" style={[s.photo, { width: cell, height: cell }]} />
+                <Text style={[s.h3, { marginTop: 8 }]} numberOfLines={2}>{momentTitle(m)}</Text>
+                <Text style={s.small}>{[photos(m.count), m.away ? "away from home" : ""].filter(Boolean).join(", ")}</Text>
+              </Pressable>
+            ))}
+          </View>
+          {(p.moments?.length ?? 0) > shown && <Link label="Show more" onPress={() => setShown(shown + 10)} />}
         </>
       ) : (
-        <Button
-          label={p.sets ? "Scan again" : "Scan these photos"}
-          onPress={p.onScan}
-          disabled={!isReady(p.choice) || p.found?.count === 0}
-        />
-      )}
-        </>
-      )}
-      {p.access !== "none" && (
-        <View style={s.card}>
-          <Text style={s.h2}>Find junk in all my photos</Text>
-          <Text style={s.body}>Screenshots, blurry photos and duplicates in your whole gallery. Nothing is ticked for you.</Text>
-          <Button label="Find junk" kind="ghost" onPress={p.onFindJunk} disabled={busy} />
+        <View style={styles.find}>
+          <Icon name="calendar" size={32} color={colors.brand} />
+          <Text style={s.h2}>Find your trips and events</Text>
+          <Text style={s.body}>Shows the days when you took many more photos than usual.</Text>
+          <Button label="Find my moments" onPress={p.onFindMoments} disabled={busy} />
+          <Text style={s.small}>Reads only the dates of your photos, and sometimes the place and time zone. This is not a scan.</Text>
         </View>
       )}
-      {p.made && (
-        <View style={s.card}>
-          <Text style={s.h3}>Albums made last</Text>
-          <Text style={s.body}>{`${shortList(p.made.names)}. ${madeCount(p.made)} photo${madeCount(p.made) === 1 ? "" : "s"}.`}</Text>
-          <Button label="Undo these albums" kind="ghost" onPress={() => p.onUndoAlbums(p.made!)} disabled={busy} />
-        </View>
-      )}
-      {p.learned > 0 && (
-        <View style={s.card}>
-          <Text style={s.h3}>What the app learned from you</Text>
-          <Text style={s.body}>{`You moved ${p.learned} photo${p.learned === 1 ? "" : "s"} to another group. This is saved on this phone only.`}</Text>
-          <Button label="Forget what it learned" kind="ghost" onPress={p.onForget} />
-        </View>
-      )}
-      <Button label="Speed test" kind="ghost" onPress={p.onPhoneAi} disabled={busy} />
+
+      <Row icon="pick" title="Choose photos yourself" text="By date, from an album, or one by one" onPress={p.onChoose} disabled={busy} />
     </ScrollView>
   );
 }
+
+/** Before Android lets the app see any photo. */
+export function WelcomeScreen({ onAllow }: { onAllow(): void }) {
+  return (
+    <View style={styles.welcome}>
+      <Icon name="photos" size={64} color={colors.brand} />
+      <Text style={s.title}>Photo Sorter</Text>
+      <Text style={s.body}>Sorts your photos into albums, and finds the junk. Everything stays on this phone: the app cannot use the internet.</Text>
+      <Button label="Let the app see my photos" onPress={onAllow} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  body: { paddingHorizontal: SIDE, paddingTop: 16, paddingBottom: 24, gap: 20 },
+  last: { backgroundColor: colors.soft, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8, gap: 8 },
+  grid: { flexDirection: "row", flexWrap: "wrap", columnGap: GAP, rowGap: 20 },
+  find: { backgroundColor: colors.soft, borderRadius: 16, padding: 20, gap: 12 },
+  welcome: { flex: 1, justifyContent: "center", padding: 24, gap: 20 },
+});

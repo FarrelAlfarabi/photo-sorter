@@ -23,15 +23,3 @@ export const READY_GROUPS = [
   "Food", "Drinks", "People", "Selfies", "Beach", "Mountains", "Nature", "City", "Night",
   "Sunsets", "Animals", "Flowers", "Temples", "Museums", "Hotel room",
 ];
-
-const namesIn = (request: string): string[] => request.split(",").map((x) => x.trim()).filter(Boolean);
-
-export const hasGroup = (request: string, group: string): boolean =>
-  namesIn(request).some((n) => n.toLowerCase() === group.toLowerCase());
-
-/** Adds the group to the typed request, or takes it out again. */
-export function toggleGroup(request: string, group: string): string {
-  const names = namesIn(request).filter((n) => !/^by day$/i.test(n));
-  if (hasGroup(request, group)) return names.filter((n) => n.toLowerCase() !== group.toLowerCase()).join(", ");
-  return [...names, group].join(", ");
-}

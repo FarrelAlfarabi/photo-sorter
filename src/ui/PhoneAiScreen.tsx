@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Pressable, ScrollView, Share, Text, TextInput, View } from "react-native";
+import { Pressable, Share, Text, TextInput, View } from "react-native";
 import { runJob } from "../app/job";
 import { sortTrip } from "../app/sortTrip";
 import type { CleanupPlan } from "../core/cleanup";
@@ -11,6 +11,7 @@ import { createPhoneSorter } from "../phoneAi/runSort";
 import { speedReport } from "../phoneAi/speed";
 import { Button } from "./Button";
 import { PhotoStrip } from "./PhotoStrip";
+import { Screen } from "./Screen";
 import { s } from "./theme";
 
 const COUNTS = [20, 100, 300];
@@ -63,25 +64,21 @@ export function PhoneAiScreen({ photos, cleanup, uris, onBack, onScan }: Props) 
   }
 
   return (
-    <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
-      <Pressable onPress={onBack} accessibilityRole="button">
-        <Text style={s.back}>‹ Home</Text>
-      </Pressable>
-      <Text style={s.title}>Speed test</Text>
+    <Screen title="Speed test" onBack={onBack}>
       <Text style={s.body}>Sorts the photos from your last scan, newest first, and shows how long it took. This is only a test: it makes no albums and changes nothing in your gallery. Suggested junk is left out, as in a normal sort. For a battery number, unplug the phone and use 300 photos.</Text>
       {!sorter && <Text style={s.body}>The phone model is missing from this build. Install the Android test build.</Text>}
 
       {!photos.length && (
-        <View style={s.card}>
-          <Text style={s.body}>There is no scan to test with yet. The scan uses the dates on the first screen. Come back here when it is done.</Text>
+        <View style={{ gap: 12 }}>
+          <Text style={s.body}>There is no scan to test with yet. The scan uses the photos chosen in the Sort tab. Come back here when it is done.</Text>
           <Button label="Scan photos first" onPress={onScan} />
         </View>
       )}
 
-      <View style={s.card}>
+      <View style={{ gap: 12 }}>
         <Text style={s.h3}>Groups, in English or Indonesian</Text>
         <TextInput style={s.input} value={request} onChangeText={setRequest} placeholder="food, beach, selfies" maxLength={300} />
-        <View style={s.row}>
+        <View style={s.wrap}>
           {EXAMPLES.map((ex) => (
             <Pressable key={ex} style={s.chip} onPress={() => setRequest(ex)} accessibilityRole="button">
               <Text style={s.chipText}>{ex}</Text>
@@ -89,7 +86,7 @@ export function PhoneAiScreen({ photos, cleanup, uris, onBack, onScan }: Props) 
           ))}
         </View>
         <Text style={s.h3}>How many photos</Text>
-        <View style={s.row}>
+        <View style={s.wrap}>
           {COUNTS.map((n) => (
             <Pressable key={n} style={[s.chip, n === count && s.chipOn]} onPress={() => setCount(n)} accessibilityRole="button" accessibilityState={{ selected: n === count }}>
               <Text style={n === count ? s.chipOnText : s.chipText}>{n}</Text>
@@ -102,20 +99,20 @@ export function PhoneAiScreen({ photos, cleanup, uris, onBack, onScan }: Props) 
 
       {done && (
         <>
-          <View style={s.card}>
+          <View style={{ gap: 12 }}>
             <Text style={s.h2}>Speed</Text>
             <Text style={s.body} selectable>{done.report}</Text>
             <Text style={s.small}>Sorting again reuses photos already read, so time per photo is only for new ones. Close and reopen the app for a fresh speed test.</Text>
             <Button label="Share these numbers" kind="ghost" onPress={() => Share.share({ message: done.report })} />
           </View>
           {done.groups.map((g) => (
-            <View key={g.name} style={s.card}>
+            <View key={g.name} style={{ gap: 12 }}>
               <Text style={s.h3}>{`${g.name} (${g.photoIds.length})`}</Text>
               <PhotoStrip ids={g.photoIds} uris={uris} max={60} size={72} />
             </View>
           ))}
         </>
       )}
-    </ScrollView>
+    </Screen>
   );
 }

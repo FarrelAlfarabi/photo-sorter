@@ -16,8 +16,8 @@ export function Calendar({ days, start, onDay }: { days: Days; start: Day; onDay
     setShown({ year: d.getFullYear(), month: d.getMonth() });
   };
   const arrow = (label: string, says: string, months: number) => (
-    <Pressable onPress={() => move(months)} accessibilityRole="button" accessibilityLabel={says} style={{ padding: 10 }}>
-      <Text style={s.back}>{label}</Text>
+    <Pressable onPress={() => move(months)} accessibilityRole="button" accessibilityLabel={says} style={{ width: 48, height: 48, alignItems: "center", justifyContent: "center" }}>
+      <Text style={s.link}>{label}</Text>
     </Pressable>
   );
   return (

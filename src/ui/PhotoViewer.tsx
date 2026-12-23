@@ -1,11 +1,15 @@
 import { useRef, useState } from "react";
-import { FlatList, Image, Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { FlatList, Image, Modal, Pressable, ScrollView, StatusBar, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { stayAt } from "../core/viewer";
-import { colors, s } from "./theme";
+import { Link } from "./Button";
+import { Tick } from "./ChooseScreen";
+import { Icon } from "./Icon";
+import { Foot, TopBar } from "./Screen";
+import { bottomSpace, colors, s, SIDE } from "./theme";
 import { ZoomPhoto } from "./ZoomPhoto";
 
 const COLUMNS = 3;
-const SIDE = 14;
+const GAP = 4;
 
 export interface Action {
   label: string;
@@ -48,7 +52,7 @@ function Grid({ title, ids, uris, actionsFor, actionsTitle, canSelect, onClose, 
   const [picking, setPicking] = useState<ReadonlySet<string> | null>(null);
   const picked = ids.filter((id) => picking?.has(id)); // Moved photos are not here any more.
   const canPick = (id: string) => actionsFor([id]).length > 0;
-  const cell = (width - 2 * SIDE) / COLUMNS;
+  const cell = (width - 2 * (SIDE - GAP / 2)) / COLUMNS;
 
   function toggle(id: string) {
     const next = new Set(picking);
@@ -58,32 +62,21 @@ function Grid({ title, ids, uris, actionsFor, actionsTitle, canSelect, onClose, 
 
   return (
     <View style={s.root}>
-      <View style={styles.head}>
-        <View style={[s.row, { justifyContent: "space-between" }]}>
-          <Pressable onPress={onClose} accessibilityRole="button">
-            <Text style={s.back}>‹ Back</Text>
-          </Pressable>
-          {canSelect && ids.length > 0 && (
-            <View style={[s.row, { gap: 20 }]}>
-              {picking && (
-                <Pressable onPress={() => setPicking(new Set(ids.filter(canPick)))} accessibilityRole="button">
-                  <Text style={s.back}>Select all</Text>
-                </Pressable>
-              )}
-              <Pressable onPress={() => setPicking(picking ? null : new Set())} accessibilityRole="button">
-                <Text style={s.back}>{picking ? "Cancel" : "Select"}</Text>
-              </Pressable>
-            </View>
-          )}
-        </View>
-        <Text style={s.h2} numberOfLines={1}>{`${title} (${ids.length})`}</Text>
-      </View>
+      <TopBar
+        title={picking ? `${picked.length} selected` : `${title} (${ids.length})`}
+        onBack={picking ? () => setPicking(null) : onClose}
+        right={
+          canSelect && ids.length > 0 ? (
+            picking ? <Link label="Select all" onPress={() => setPicking(new Set(ids.filter(canPick)))} /> : <Link label="Select" onPress={() => setPicking(new Set())} />
+          ) : undefined
+        }
+      />
       <FlatList
         data={ids}
         extraData={picking}
         keyExtractor={(id) => id}
         numColumns={COLUMNS}
-        contentContainerStyle={{ paddingHorizontal: SIDE, paddingBottom: 64 }}
+        contentContainerStyle={{ paddingHorizontal: SIDE - GAP / 2, paddingBottom: bottomSpace() + 16 }}
         getItemLayout={(_, row) => ({ length: cell, offset: cell * row, index: row })}
         ListEmptyComponent={<Text style={s.body}>No photos left here.</Text>}
         renderItem={({ item, index }) => {
@@ -96,12 +89,12 @@ function Grid({ title, ids, uris, actionsFor, actionsTitle, canSelect, onClose, 
               accessibilityRole={picking ? "checkbox" : "button"}
               accessibilityState={picking ? { checked: on } : undefined}
               accessibilityLabel={`${title} photo ${index + 1}`}
-              style={{ width: cell, height: cell, padding: 2 }}
+              style={{ width: cell, height: cell, padding: GAP / 2 }}
             >
               <Image source={{ uri: uris[item] }} resizeMethod="resize" style={[styles.small, on && styles.smallOn, picking && !canPick(item) && { opacity: 0.35 }]} />
-              {on && (
+              {picking && canPick(item) && (
                 <View style={styles.tick}>
-                  <Text style={s.chipOnText}>✓</Text>
+                  <Tick on={on} />
                 </View>
               )}
             </Pressable>
@@ -109,10 +102,9 @@ function Grid({ title, ids, uris, actionsFor, actionsTitle, canSelect, onClose, 
         }}
       />
       {picking && (
-        <View style={s.foot}>
-          <Text style={s.h3}>{picked.length ? `${picked.length} selected` : "Tap the photos you want"}</Text>
-          <Actions title={actionsTitle} actions={picked.length ? actionsFor(picked) : []} onDone={() => setPicking(null)} />
-        </View>
+        <Foot>
+          {picked.length ? <Actions title={actionsTitle} actions={actionsFor(picked)} onDone={() => setPicking(null)} /> : <Text style={s.body}>Tap the photos you want to move.</Text>}
+        </Foot>
       )}
     </View>
   );
@@ -148,18 +140,21 @@ function Large({ ids, uris, at, width, onAt, onBack, note, actionsFor, actionsTi
       />
       {!bare && (
         <View style={styles.top}>
-          <Pressable onPress={onBack} accessibilityRole="button" hitSlop={12}>
-            <Text style={styles.light}>‹ Back</Text>
-          </Pressable>
-          <Pressable onPress={() => setBare(true)} accessibilityRole="button" hitSlop={12}>
-            <Text style={styles.light}>Full screen</Text>
-          </Pressable>
+          <TopBar
+            title={`${at + 1} of ${ids.length}`}
+            onBack={onBack}
+            light
+            right={
+              <Pressable onPress={() => setBare(true)} accessibilityRole="button" accessibilityLabel="Full screen" style={styles.full}>
+                <Icon name="full" color="#fff" />
+              </Pressable>
+            }
+          />
         </View>
       )}
       {!bare && (
-        <View style={styles.bottom}>
-          <Text style={s.h3}>{`${at + 1} of ${ids.length}. ${note(id)}`}</Text>
-          <Text style={s.small}>Pinch or double tap to zoom. Tap the photo for full screen, tap again to come back.</Text>
+        <View style={[styles.bottom, { paddingBottom: bottomSpace() + 12 }]}>
+          <Text style={s.h3}>{note(id)}</Text>
           <Actions title={actionsTitle} actions={actionsFor([id])} />
         </View>
       )}
@@ -170,44 +165,34 @@ function Large({ ids, uris, at, width, onAt, onBack, note, actionsFor, actionsTi
 function Actions({ title, actions, onDone }: { title?: string; actions: Action[]; onDone?(): void }) {
   if (!actions.length) return null;
   return (
-    <View style={[s.row, { marginTop: 10 }]}>
-      {title && <Text style={s.body}>{title}</Text>}
-      {actions.map(({ label, run }) => (
-        <Pressable
-          key={label}
-          style={s.chip}
-          onPress={() => {
-            run();
-            onDone?.();
-          }}
-          accessibilityRole="button"
-          accessibilityLabel={title ? `${title} ${label}` : label}
-        >
-          <Text style={s.chipText}>{label}</Text>
-        </Pressable>
-      ))}
+    <View style={{ gap: 8 }}>
+      {title && <Text style={s.small}>{title}</Text>}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -SIDE }} contentContainerStyle={[s.row, { paddingHorizontal: SIDE }]}>
+        {actions.map(({ label, run }) => (
+          <Pressable
+            key={label}
+            style={[s.chip, { backgroundColor: colors.brandSoft }]}
+            onPress={() => {
+              run();
+              onDone?.();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={title ? `${title} ${label}` : label}
+          >
+            <Text style={[s.chipText, { color: colors.brand }]}>{label}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  head: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 12, gap: 6 },
-  small: { flex: 1, borderRadius: 6, backgroundColor: colors.line },
+  small: { flex: 1, borderRadius: 8, backgroundColor: colors.line },
   smallOn: { borderWidth: 4, borderColor: colors.brand },
-  tick: { position: "absolute", top: 8, right: 8, width: 24, height: 24, borderRadius: 12, backgroundColor: colors.brand, alignItems: "center", justifyContent: "center" },
+  tick: { position: "absolute", top: 8, right: 8 },
   dark: { flex: 1, backgroundColor: "#000" },
-  top: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    paddingTop: 48,
-    paddingBottom: 14,
-    paddingHorizontal: 16,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    backgroundColor: "rgba(0,0,0,0.55)",
-  },
-  light: { color: "#fff", fontSize: 16, fontWeight: "600" },
-  bottom: { position: "absolute", left: 0, right: 0, bottom: 0, padding: 16, paddingBottom: 56, backgroundColor: colors.card },
+  top: { position: "absolute", top: 0, left: 0, right: 0, paddingTop: StatusBar.currentHeight ?? 24, backgroundColor: "rgba(0,0,0,0.55)" },
+  full: { width: 48, height: 48, alignItems: "center", justifyContent: "center", marginRight: -12 },
+  bottom: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: SIDE, paddingTop: 12, gap: 8, backgroundColor: colors.bg },
 });

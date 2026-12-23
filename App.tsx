@@ -19,14 +19,17 @@ import { corrections, lastJunk, lastScan, loadFindMoments, loadKept, loadMade, l
 import { askAccess, canRemove, countChosen, daysAway, letOthersRun, libraryShots, photoAccess, photosInTrash, photosStillThere, removePhotos, scanLibrary, selectMorePhotos, type Access, undoMade, type ScanResult } from "./src/device/scan";
 import { createPhoneSorter } from "./src/phoneAi/runSort";
 import { createSeenStore } from "./src/phoneAi/seen";
-import { HomeScreen } from "./src/ui/HomeScreen";
+import { ChooseScreen } from "./src/ui/ChooseScreen";
+import { HomeScreen, WelcomeScreen, type MomentCard } from "./src/ui/HomeScreen";
 import { JunkScreen } from "./src/ui/JunkScreen";
 import { MomentScreen } from "./src/ui/MomentScreen";
-import type { MomentCard } from "./src/ui/MomentsCard";
+import { MoreScreen } from "./src/ui/MoreScreen";
 import { PhoneAiScreen } from "./src/ui/PhoneAiScreen";
 import { PickScreen } from "./src/ui/PickScreen";
 import { ReviewScreen } from "./src/ui/ReviewScreen";
-import { SortScreen } from "./src/ui/SortScreen";
+import type { Work } from "./src/ui/Screen";
+import { SortScreen, type Wish } from "./src/ui/SortScreen";
+import { TabBar, type Tab } from "./src/ui/TabBar";
 import { s } from "./src/ui/theme";
 
 const NO_JUNK: CleanupPlan = { mode: "suggest-only", cuts: [], bursts: [] };
@@ -46,14 +49,19 @@ const ALL: Choice = { kind: "all" };
 /** What is saved: everything but the ticks. */
 const bare = <S extends SavedScan>({ choice, name, photos, uris, notes, plan }: S): SavedScan => ({ choice, name, photos, uris, notes, plan });
 
-type Route = { name: "home" } | { name: "junk" } | { name: "moment"; moment: MomentCard } | { name: "sort"; set: PhotoSet } | { name: "review"; from?: PhotoSet } | { name: "phone-ai" } | { name: "pick" };
+type Route = { name: "home" } | { name: "choose" } | { name: "moment"; moment: MomentCard } | { name: "sort"; set: PhotoSet } | { name: "review"; from?: PhotoSet } | { name: "phone-ai" } | { name: "pick" };
 
 export default function App() {
   // One sorter for the whole app, so a photo is read once however often a trip is sorted.
   const sorter = useMemo(() => (phoneModel ? createPhoneSorter(phoneModel, () => performance.now(), corrections, undefined, createSeenStore(phoneModel)) : null), []);
   const tz = -new Date().getTimezoneOffset();
   const [route, setRoute] = useState<Route>({ name: "home" });
-  const [progress, setProgress] = useState<string | null>(null);
+  /** Shown on "home" only. The other screens lie over the tabs. */
+  const [tab, setTab] = useState<Tab>("sort");
+  const [wish, setWish] = useState<Wish>({ tapped: [], typed: "", byDay: false });
+  const [work, setWork] = useState<Work | null>(null);
+  /** Lets the sort screen go one step back by itself. */
+  const stepBack = useRef<(() => boolean) | null>(null);
   const [scan, setScan] = useState<Scan | null>(null);
   /** Junk of the whole gallery. Only the suggested photos and the ones that stay are in it. Its name says what was found. */
   const [junk, setJunk] = useState<Scan | null>(null);
@@ -83,18 +91,19 @@ export default function App() {
     setLearned(0);
   }
 
-  /** One screen back: from the review to the photos it was opened for, otherwise home. */
-  const goBack = () => setRoute((now) => (now.name === "review" && now.from ? { name: "sort", set: now.from } : { name: "home" }));
+  /** One screen back: from the review to the photos it was opened for, from picking to choosing, otherwise home. */
+  const goBack = () => setRoute((now) => (now.name === "review" && now.from ? { name: "sort", set: now.from } : { name: now.name === "pick" ? "choose" : "home" }));
 
   // Android back button does the same instead of closing the app.
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (route.name === "home") return false;
-      goBack();
+      if (route.name === "home" && tab === "sort") return false;
+      if (route.name === "home") setTab("sort");
+      else if (!stepBack.current?.()) goBack();
       return true;
     });
     return () => sub.remove();
-  }, [route]);
+  }, [route, tab]);
 
   useEffect(() => {
     photoAccess().then((now) => {
@@ -203,7 +212,7 @@ export default function App() {
   /** Opens and compares the photos, with a notification around it. Null when it failed. */
   async function scanAll(choice: Choice, title: string, doneText: (photos: number, junk: number) => string) {
     stop.current = false;
-    setProgress("Starting...");
+    setWork({ text: "Starting..." });
     try {
       await askNotifications();
       let cutShort = false;
@@ -218,7 +227,7 @@ export default function App() {
           choice,
           (d, t) => {
             onProgress(d, t);
-            setProgress(`Looking at photo ${d} of ${t}`);
+            setWork({ text: `Looking at photo ${d} of ${t}`, done: d, total: t });
           },
           () => stop.current,
         );
@@ -233,7 +242,7 @@ export default function App() {
         const plan = await planInSteps(found.photos, found.analysis, {
           now: () => performance.now(),
           pause: letOthersRun,
-          onProgress: (d, t) => setProgress(`Comparing photo ${d} of ${t}`),
+          onProgress: (d, t) => setWork({ text: `Comparing photo ${d} of ${t}`, done: d, total: t }),
           stopped: () => stop.current,
         });
         cutShort ||= stop.current;
@@ -251,7 +260,7 @@ export default function App() {
       Alert.alert("Could not scan", e instanceof Error ? e.message : String(e));
       return null;
     } finally {
-      setProgress(null);
+      setWork(null);
     }
   }
 
@@ -264,7 +273,7 @@ export default function App() {
     setScan({ name, photos, uris, notes, plan, kept });
     lastScan.save({ choice, name, photos, uris, notes, plan });
     const { all } = photoSets(photos, tz, name);
-    if (all) setRoute((now) => (now.name === "home" || now.name === "moment" ? { name: "sort", set: all } : now));
+    if (all) setRoute((now) => (now.name === "home" || now.name === "moment" || now.name === "choose" ? { name: "sort", set: all } : now));
   }
 
   async function openJunk() {
@@ -272,7 +281,7 @@ export default function App() {
       const old = await lastJunk.load(photosStillThere);
       if (old) setJunk({ ...old, kept: nothingTicked(old.plan) });
     }
-    setRoute({ name: "junk" });
+    setTab("clean");
   }
 
   async function findJunk() {
@@ -282,7 +291,6 @@ export default function App() {
     const next = { choice: ALL, name: junkFound(plan, result.photos.length), photos, uris, notes, plan };
     setJunk({ ...next, kept: nothingTicked(plan) });
     lastJunk.save(next);
-    setRoute((now) => (now.name === "home" ? { name: "junk" } : now));
   }
 
   function toggle(id: string) {
@@ -379,6 +387,11 @@ export default function App() {
     }
   }
 
+  const home = () => setRoute({ name: "home" });
+  const onStop = () => {
+    stop.current = true;
+  };
+
   let screen: React.ReactNode;
   if (route.name === "sort" && scan && plan) {
     const { set } = route;
@@ -391,7 +404,10 @@ export default function App() {
         uris={scan.uris}
         sorter={sorter}
         tz={tz}
-        onBack={() => setRoute({ name: "home" })}
+        wish={wish}
+        onWish={setWish}
+        back={stepBack}
+        onBack={home}
         onMade={rememberMade}
         onUndo={undoAlbums}
         onUris={newUris}
@@ -406,16 +422,43 @@ export default function App() {
         moment={moment}
         shots={shots}
         msPerPhoto={msPerPhoto}
-        progress={progress}
+        work={work}
         onStart={startMoment}
-        onStop={() => {
-          stop.current = true;
-        }}
+        onStop={onStop}
         onHide={() => {
           sayAbout(saveMoment(saidAbout, { from: moment.from, to: moment.to, hidden: true }));
-          setRoute({ name: "home" });
+          home();
         }}
-        onBack={() => setRoute({ name: "home" })}
+        onBack={home}
+      />
+    );
+  } else if (route.name === "choose") {
+    screen = (
+      <ChooseScreen
+        choice={choice}
+        onChoice={changeKind}
+        onPick={async () => {
+          if (await allowed()) setRoute({ name: "pick" });
+        }}
+        found={found}
+        msPerPhoto={msPerPhoto}
+        work={work}
+        someOnly={access === "some"}
+        onSelectMore={selectMore}
+        onScan={() => runScan(choice)}
+        onStop={onStop}
+        onBack={home}
+      />
+    );
+  } else if (route.name === "pick") {
+    screen = (
+      <PickScreen
+        picked={choice.kind === "picked" ? choice.ids : []}
+        onBack={goBack}
+        onDone={(ids) => {
+          choose({ kind: "picked", ids });
+          goBack();
+        }}
       />
     );
   } else if (route.name === "review" && scan) {
@@ -430,7 +473,13 @@ export default function App() {
         onRemove={canRemove ? () => removeJunk(scan, false) : undefined}
       />
     );
-  } else if (route.name === "junk" && junk && progress === null) {
+  } else if (route.name === "phone-ai") {
+    screen = (
+      <PhoneAiScreen photos={scan?.photos ?? []} cleanup={plan ?? NO_JUNK} uris={scan?.uris ?? {}} onBack={home} onScan={async () => { setTab("sort"); setRoute({ name: "choose" }); if (await allowed()) runScan(choice); }} />
+    );
+  } else if (access === "none") {
+    screen = <WelcomeScreen onAllow={allowed} />;
+  } else if (tab === "clean" && junk && work === null) {
     screen = (
       <ReviewScreen
         plan={junk.plan}
@@ -438,71 +487,57 @@ export default function App() {
         uris={junk.uris}
         onToggle={(id) => setJunk({ ...junk, kept: toggleKept(junk.kept, id) })}
         onTickAll={(reason, tick) => setJunk({ ...junk, kept: tickAll(junk.plan, junk.kept, reason, tick) })}
-        onBack={goBack}
         onRemove={canRemove ? () => removeJunk(junk, true) : undefined}
         gallery={{ found: junk.name ?? "", notes: junk.notes, onScanAgain: findJunk }}
       />
     );
-  } else if (route.name === "junk") {
-    screen = <JunkScreen msPerPhoto={msPerPhoto} progress={progress} someOnly={access === "some"} onScan={findJunk} onStop={() => { stop.current = true; }} onBack={goBack} />;
-  } else if (route.name === "phone-ai") {
+  } else if (tab === "clean") {
+    screen = <JunkScreen msPerPhoto={msPerPhoto} work={work} someOnly={access === "some"} onScan={findJunk} onStop={onStop} />;
+  } else if (tab === "more") {
     screen = (
-      <PhoneAiScreen photos={scan?.photos ?? []} cleanup={plan ?? NO_JUNK} uris={scan?.uris ?? {}} onBack={() => setRoute({ name: "home" })} onScan={async () => { setRoute({ name: "home" }); if (await allowed()) runScan(choice); }} />
-    );
-  } else if (route.name === "pick") {
-    screen = (
-      <PickScreen
-        picked={choice.kind === "picked" ? choice.ids : []}
-        onBack={() => setRoute({ name: "home" })}
-        onDone={(ids) => {
-          choose({ kind: "picked", ids });
-          setRoute({ name: "home" });
-        }}
+      <MoreScreen
+        busy={work !== null}
+        made={made}
+        onUndoAlbums={undoAlbums}
+        findMoments={findMoments}
+        onFindMoments={askMoments}
+        hiddenMoments={saidAbout.filter((m) => m.hidden).length}
+        onShowHidden={() => sayAbout(saidAbout.filter((m) => !m.hidden))}
+        learned={learned}
+        onForget={forget}
+        someOnly={access === "some"}
+        onSelectMore={selectMore}
+        onSpeedTest={() => setRoute({ name: "phone-ai" })}
       />
     );
   } else {
     screen = (
       <HomeScreen
-        moments={moments}
-        hiddenMoments={saidAbout.filter((m) => m.hidden).length}
-        onMoment={(moment) => setRoute({ name: "moment", moment })}
-        onShowHidden={() => sayAbout(saidAbout.filter((m) => !m.hidden))}
-        onAllow={allowed}
-        findMoments={findMoments}
-        onFindMoments={askMoments}
-        choice={choice}
-        onChoice={changeKind}
-        onPick={async () => {
-          if (await allowed()) setRoute({ name: "pick" });
-        }}
-        found={found}
-        msPerPhoto={msPerPhoto}
-        access={access}
-        onSelectMore={selectMore}
-        progress={progress}
-        onScan={() => runScan(choice)}
-        onStop={() => {
-          stop.current = true;
-        }}
-        notes={scan?.notes ?? []}
         sets={sets}
-        plan={plan}
+        uris={scan?.uris ?? {}}
+        junk={new Set(plan?.cuts.map((c) => c.id))}
+        notes={scan?.notes ?? []}
+        work={work}
+        onStop={onStop}
         onOpen={(set) => setRoute({ name: "sort", set })}
-        onReviewJunk={() => setRoute({ name: "review" })}
-        made={made}
-        onUndoAlbums={undoAlbums}
-        learned={learned}
-        onForget={forget}
-        onPhoneAi={() => setRoute({ name: "phone-ai" })}
-        onFindJunk={openJunk}
+        findMoments={findMoments}
+        onFindMoments={() => askMoments(true)}
+        moments={moments}
+        onMoment={(moment) => setRoute({ name: "moment", moment })}
+        onChoose={() => {
+          setChose(true); // Opening it is a tap that asks for the count.
+          setRoute({ name: "choose" });
+        }}
       />
     );
   }
+  const tabs = route.name === "home" && access !== "none";
 
   return (
     <View style={s.root}>
       <StatusBar style="dark" />
-      {screen}
+      <View style={{ flex: 1 }}>{screen}</View>
+      {tabs && <TabBar tab={tab} onTab={(next) => (next === "clean" ? openJunk() : setTab(next))} />}
     </View>
   );
 }

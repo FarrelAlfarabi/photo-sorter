@@ -11,3 +11,4 @@ Small Android module that runs a picture model on the phone. No network use.
 - `WorkService.kt` shows the progress notification.
 - `assets/phone-ai/people.onnx` (4 MB) is YOLOX-Nano, exported by its makers (Megvii, release 0.1.1rc0). Licence: Apache 2.0. It finds people; the app ignores the other things it can find.
 - Runner: `onnxruntime-android` (MIT).
+- `assets/fonts/icons.ttf` (4 KB) holds 24 pictures from Material Design Icons by Pictogrammers (Apache 2.0). To add one: `pyftsubset MaterialCommunityIcons.ttf --unicodes=...` with every code in `src/ui/Icon.tsx` plus the new one.
