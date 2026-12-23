@@ -49,6 +49,18 @@ describe("the last scan", () => {
     expect(back!.plan.cuts.map((c) => c.id)).toEqual(["c"]);
     expect(back!.plan.bursts).toEqual([]);
   });
+  it("keeps a scan from an older app, but not its duplicates, since that check was too easy to fool", async () => {
+    const d = disk();
+    d.data.set("lastScan.v1", "1");
+    d.data.set("lastScan.v1.0", JSON.stringify(scan));
+    const back = (await createSavedScan(d).load(all))!;
+    expect(back.photos).toHaveLength(3);
+    expect(back.plan.cuts.map((c) => c.id)).toEqual(["c"]);
+    expect(back.plan.bursts).toEqual([]);
+    expect(back.notes).toEqual(["Stopped.", "Scan again to find duplicates. This version checks them better."]);
+    await createSavedScan(d).save(back);
+    expect((await createSavedScan(d).load(all))!.notes).toEqual(back.notes);
+  });
   it("is gone when every photo is gone, or after clear", async () => {
     const d = disk();
     const s = createSavedScan(d);
