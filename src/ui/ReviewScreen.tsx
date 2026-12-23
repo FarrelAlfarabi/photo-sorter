@@ -40,7 +40,7 @@ export function ReviewScreen(p: Props) {
   // The last photo of a kind may just have gone to the trash.
   const shown = counts.some((c) => c.reason === only) ? only : null;
   const howTo = p.onRemove
-    ? `${p.gallery ? "Nothing is ticked yet. Tick what you want to remove, or View to see a photo large. T" : "Tap a photo to keep it, or View to see it large. T"}icked photos move to your phone's trash, where Android keeps them for about 30 days. Android will ask you to confirm too.`
+    ? `${p.gallery ? "Nothing is ticked for you. Tick what you want to remove, or View to see a photo large. T" : "Tap a photo to keep it, or View to see it large. T"}icked photos move to your phone's trash, where Android keeps them for about 30 days. Android will ask you to confirm too.`
     : p.gallery
       ? "This phone's Android has no trash, so the app does not remove photos here. You can look at them and remove them in your gallery."
       : "Ticked photos are left out when you sort. Tap a photo to keep it, or View to see it large. This phone's Android has no trash, so the app does not remove photos here.";
