@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { runJob } from "../app/job";
 import { leftOutText, sortTrip, type SortTripResult } from "../app/sortTrip";
-import { albumPlan, albumsText, createLabel } from "../core/albums";
+import { albumPlan, albumsText, createLabel, shortList } from "../core/albums";
 import type { CleanupPlan } from "../core/cleanup";
 import { movePhotos, NOT_SURE } from "../core/groups";
 import type { PhotoMeta } from "../core/types";
@@ -194,7 +194,7 @@ export function SortScreen(p: Props) {
           {made && (
             <View style={s.card}>
               <Text style={s.h3}>These albums are in your gallery now</Text>
-              <Text style={s.body}>{`Look under Albums in your gallery for: ${made.names.join(", ")}.`}</Text>
+              <Text style={s.body}>{`Look under Albums in your gallery for: ${shortList(made.names)}.`}</Text>
               <Button label="Open my gallery" onPress={() => openGallery().catch(() => Alert.alert("No gallery app found", "Open your gallery app from the phone's home screen."))} />
               <Button label="Undo albums" kind="ghost" onPress={undo} />
             </View>
@@ -202,7 +202,7 @@ export function SortScreen(p: Props) {
           {albums.length > 0 && (
             <View style={s.card}>
               <Text style={s.h3}>{made ? "Make more albums" : "This is only a preview"}</Text>
-              <Text style={s.body}>{made ? "These groups are not in your gallery yet." : "Nothing in your gallery has changed yet. Check the groups, and tap Create on a group to skip it."}</Text>
+              <Text style={s.body}>{made ? "These groups are not in your gallery yet." : "Nothing in your gallery has changed yet. Check the groups, and tap Create on a group to skip or pick it."}</Text>
               <View style={s.row}>
                 {(["copy", "move"] as const).map((x) => (
                   <Pressable key={x} style={[s.chip, how === x && s.chipOn]} onPress={() => setHow(x)} accessibilityRole="radio" accessibilityState={{ checked: how === x }}>
@@ -214,6 +214,13 @@ export function SortScreen(p: Props) {
                 {how === "copy" ? "The originals stay where they are. Copies use extra space." : "The originals go to the new albums and leave their old folder. No extra space. Undo puts them back."}
               </Text>
               <Button label={createLabel(plan, made !== null, how)} onPress={askAlbums} disabled={!plan.length} />
+              {albums.length > 1 && (
+                <Button
+                  label={plan.length ? "Skip all, then pick the ones I want" : "Pick all albums"}
+                  kind="ghost"
+                  onPress={() => setSkipped(new Set(plan.length ? albums.map((g) => g.name) : []))}
+                />
+              )}
             </View>
           )}
           <Button label={`View all ${everyPhoto.length} photos together`} kind="ghost" onPress={() => setOpen({ name: null, at: null })} />

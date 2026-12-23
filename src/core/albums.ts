@@ -53,6 +53,9 @@ export function createLabel(plan: AlbumPlanItem[], more: boolean, how: "copy" | 
   return `Create ${many(plan.length, more ? "more album" : "album")}, ${how} ${many(photosIn(plan), "photo")}`;
 }
 
+/** Album names for one line of text. */
+export const shortList = (names: string[]): string => names.slice(0, 3).join(", ") + (names.length > 3 ? ` and ${names.length - 3} more` : "");
+
 /** What to tell the user after making albums. `photos` was counted in the gallery afterwards. */
 export function albumsText(plan: AlbumPlanItem[], albums: number, photos: number, went: { moved: number; mustCopy: number } = { moved: 0, mustCopy: 0 }): string {
   const wanted = photosIn(plan);
