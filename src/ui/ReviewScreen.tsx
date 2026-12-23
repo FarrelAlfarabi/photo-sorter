@@ -1,10 +1,10 @@
 import { FlatList, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import type { CleanupPlan, CutReason } from "../core/cleanup";
-import { reviewSections, withoutKept, type Kept } from "../core/review";
+import { reviewRows, reviewSections, withoutKept, type Kept } from "../core/review";
 import { Button } from "./Button";
 import { colors, s } from "./theme";
 
-const LABEL: Record<CutReason, string> = { blurry: "Blurry", screenshot: "Screenshots", duplicate: "Duplicates (best shot kept)" };
+const LABEL: Record<CutReason, string> = { blurry: "Blurry", screenshot: "Screenshots", duplicate: "Duplicates" };
 const ONE: Record<CutReason, string> = { blurry: "Blurry photo", screenshot: "Screenshot", duplicate: "Duplicate" };
 
 interface Props {
@@ -18,23 +18,20 @@ interface Props {
 }
 
 const COLUMNS = 3;
-type Row = { reason: CutReason; ids: string[]; from: number; all: string[] };
 
 export function ReviewScreen(p: Props) {
   const count = withoutKept(p.plan, p.kept).cuts.length;
-  // Rows, not one big grid, so hundreds of photos do not all load at once.
-  const rows = reviewSections(p.plan).flatMap(({ reason, ids }) =>
-    Array.from({ length: Math.ceil(ids.length / COLUMNS) }, (_, i): Row => {
-      const from = i * COLUMNS;
-      return { reason, ids: ids.slice(from, from + COLUMNS), from, all: ids };
-    }),
-  );
+  const ticked = (reason: CutReason) => {
+    const ids = reviewSections(p.plan).find((section) => section.reason === reason)?.ids ?? [];
+    return `${ids.filter((id) => !p.kept.has(id)).length} of ${ids.length} ticked`;
+  };
   return (
     <View style={{ flex: 1 }}>
       <FlatList
-        data={rows}
+        // Rows, not one big grid, so hundreds of photos do not all load at once.
+        data={reviewRows(p.plan, COLUMNS)}
         extraData={p.kept}
-        keyExtractor={(r) => `${r.reason} ${r.from}`}
+        keyExtractor={(r) => r.cells[0].id}
         contentContainerStyle={styles.list}
         ListHeaderComponent={
           <View style={{ gap: 12 }}>
@@ -49,25 +46,30 @@ export function ReviewScreen(p: Props) {
             </Text>
           </View>
         }
-        renderItem={({ item: { reason, ids, from, all } }) => (
+        renderItem={({ item: { reason, keptId, cells, title } }) => (
           <View style={{ gap: 6 }}>
-            {from === 0 && (
-              <Text style={[s.h3, { marginTop: 16 }]}>{`${LABEL[reason]} (${all.filter((id) => !p.kept.has(id)).length} of ${all.length} ticked)`}</Text>
-            )}
+            {title && <Text style={[s.h3, { marginTop: 16 }]}>{`${LABEL[reason]} (${ticked(reason)})`}</Text>}
+            {title && reason === "duplicate" && <Text style={s.small}>The first photo in each row stays. Look at both before you remove one.</Text>}
             <View style={styles.row}>
-              {ids.map((id, i) => {
-                const ticked = !p.kept.has(id);
+              {keptId && (
+                <View style={styles.cell} accessible accessibilityLabel="Photo that stays">
+                  <Image source={{ uri: p.uris[keptId] }} resizeMethod="resize" style={[styles.photo, styles.photoStays]} />
+                  <Text style={styles.stays}>Stays</Text>
+                </View>
+              )}
+              {cells.map(({ id, number }) => {
+                const remove = !p.kept.has(id);
                 return (
                   <Pressable
                     key={id}
                     onPress={() => p.onToggle(id)}
                     accessibilityRole="checkbox"
-                    accessibilityState={{ checked: ticked }}
-                    accessibilityLabel={`${ONE[reason]} ${from + i + 1}, remove`}
+                    accessibilityState={{ checked: remove }}
+                    accessibilityLabel={`${ONE[reason]} ${number}, remove`}
                     style={styles.cell}
                   >
-                    <Image source={{ uri: p.uris[id] }} resizeMethod="resize" style={[styles.photo, ticked && styles.photoTicked]} />
-                    <View style={[styles.box, ticked && styles.boxTicked]}>{ticked && <Text style={styles.tick}>✓</Text>}</View>
+                    <Image source={{ uri: p.uris[id] }} resizeMethod="resize" style={[styles.photo, remove && styles.photoTicked]} />
+                    <View style={[styles.box, remove && styles.boxTicked]}>{remove && <Text style={styles.tick}>✓</Text>}</View>
                   </Pressable>
                 );
               })}
@@ -95,6 +97,20 @@ const styles = StyleSheet.create({
   cell: { width: "31.5%", aspectRatio: 1 },
   photo: { flex: 1, borderRadius: 8, backgroundColor: colors.line },
   photoTicked: { opacity: 0.7 },
+  photoStays: { borderWidth: 3, borderColor: colors.brand },
+  stays: {
+    position: "absolute",
+    left: 6,
+    bottom: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+    overflow: "hidden",
+    backgroundColor: colors.card,
+    color: colors.ink,
+    fontSize: 13,
+    fontWeight: "700",
+  },
   box: {
     position: "absolute",
     top: 6,
