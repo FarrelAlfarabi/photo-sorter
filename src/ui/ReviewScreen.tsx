@@ -1,7 +1,10 @@
+import { useState } from "react";
 import { FlatList, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import type { CleanupPlan, CutReason } from "../core/cleanup";
 import { reviewRows, reviewSections, withoutKept, type Kept } from "../core/review";
+import { reviewSet } from "../core/viewer";
 import { Button } from "./Button";
+import { PhotoViewer } from "./PhotoViewer";
 import { colors, s } from "./theme";
 
 const LABEL: Record<CutReason, string> = { blurry: "Blurry", screenshot: "Screenshots", duplicate: "Duplicates" };
@@ -20,6 +23,13 @@ interface Props {
 const COLUMNS = 3;
 
 export function ReviewScreen(p: Props) {
+  /** The photo to look at in full, among the ones that belong with it. */
+  const [open, setOpen] = useState<{ ids: string[]; at: number } | null>(null);
+  const isCut = new Set(p.plan.cuts.map((c) => c.id));
+  const look = (id: string, cutId = id) => {
+    const ids = reviewSet(p.plan, cutId);
+    setOpen({ ids, at: ids.indexOf(id) });
+  };
   const count = withoutKept(p.plan, p.kept).cuts.length;
   const ticked = (reason: CutReason) => {
     const ids = reviewSections(p.plan).find((section) => section.reason === reason)?.ids ?? [];
@@ -41,21 +51,21 @@ export function ReviewScreen(p: Props) {
             <Text style={s.title}>Suggested junk</Text>
             <Text style={s.body}>
               {p.onRemove
-                ? "Only ticked photos move to your phone's trash, where Android keeps them for about 30 days. Tap a photo to keep it. Android will ask you to confirm too."
-                : "Ticked photos are left out when you sort. Tap a photo to keep it. This phone's Android has no trash, so the app does not remove photos here."}
+                ? "Only ticked photos move to your phone's trash, where Android keeps them for about 30 days. Tap a photo to keep it, or View to see it large. Android will ask you to confirm too."
+                : "Ticked photos are left out when you sort. Tap a photo to keep it, or View to see it large. This phone's Android has no trash, so the app does not remove photos here."}
             </Text>
           </View>
         }
         renderItem={({ item: { reason, keptId, cells, title } }) => (
           <View style={{ gap: 6 }}>
             {title && <Text style={[s.h3, { marginTop: 16 }]}>{`${LABEL[reason]} (${ticked(reason)})`}</Text>}
-            {title && reason === "duplicate" && <Text style={s.small}>The first photo in each row stays. Look at both before you remove one.</Text>}
+            {title && reason === "duplicate" && <Text style={s.small}>The first photo in each row stays. Tap View and swipe to compare them.</Text>}
             <View style={styles.row}>
               {keptId && (
-                <View style={styles.cell} accessible accessibilityLabel="Photo that stays">
+                <Pressable style={styles.cell} onPress={() => look(keptId, cells[0].id)} accessibilityRole="button" accessibilityLabel="Photo that stays, look at it large">
                   <Image source={{ uri: p.uris[keptId] }} resizeMethod="resize" style={[styles.photo, styles.photoStays]} />
                   <Text style={styles.stays}>Stays</Text>
-                </View>
+                </Pressable>
               )}
               {cells.map(({ id, number }) => {
                 const remove = !p.kept.has(id);
@@ -70,6 +80,9 @@ export function ReviewScreen(p: Props) {
                   >
                     <Image source={{ uri: p.uris[id] }} resizeMethod="resize" style={[styles.photo, remove && styles.photoTicked]} />
                     <View style={[styles.box, remove && styles.boxTicked]}>{remove && <Text style={styles.tick}>✓</Text>}</View>
+                    <Pressable onPress={() => look(id)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Look at ${ONE[reason].toLowerCase()} ${number}`} style={styles.look}>
+                      <Text style={styles.lookText}>View</Text>
+                    </Pressable>
                   </Pressable>
                 );
               })}
@@ -77,6 +90,17 @@ export function ReviewScreen(p: Props) {
           </View>
         )}
       />
+      {open && (
+        <PhotoViewer
+          title="Suggested junk"
+          ids={open.ids}
+          uris={p.uris}
+          startAt={open.at}
+          note={(id) => (!isCut.has(id) ? "This one stays." : p.kept.has(id) ? "Not ticked, so it stays." : p.onRemove ? "Ticked for the trash." : "Ticked, left out when you sort.")}
+          actionsFor={([id]) => (isCut.has(id) ? [{ label: p.kept.has(id) ? "Tick this photo" : "Keep this photo", run: () => p.onToggle(id) }] : [])}
+          onClose={() => setOpen(null)}
+        />
+      )}
       {p.onRemove && (
         <View style={s.foot}>
           <Button
@@ -124,6 +148,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  look: { position: "absolute", left: 6, bottom: 6, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, backgroundColor: colors.card },
+  lookText: { color: colors.brand, fontSize: 13, fontWeight: "700" },
   boxTicked: { backgroundColor: colors.danger, borderColor: colors.card },
   tick: { color: colors.card, fontSize: 15, fontWeight: "700", lineHeight: 18 },
 });

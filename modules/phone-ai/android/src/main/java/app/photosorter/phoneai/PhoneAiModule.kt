@@ -3,12 +3,10 @@ package app.photosorter.phoneai
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
-import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
-import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -18,23 +16,27 @@ import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.io.File
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
 import java.nio.channels.FileChannel
+import java.util.concurrent.Executors
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
 
 private const val SIDE = 224
-
-/** Photos are opened at twice that size and then halved, so that no pixel is skipped. */
-private const val OPEN_SIDE = 2 * SIDE
 
 /** The person finder looks at the whole photo, fitted into a square of this size. */
 private const val PEOPLE_SIDE = 416
 private const val PADDING = 114f
 private const val PERSON = 5 // Each row: x, y, width, height, "is there anything", then one score per kind. Person is first.
 private const val LOW_SCORE = 0.2f
+
+/** Another picture model needs another name here, or old answers would be mixed with new ones. */
+private const val SEEN_FILE = "seen-siglip-base-224-int8"
 
 /** Runs the picture model on the phone. Photos are opened, read and dropped here; nothing is sent anywhere. */
 class PhoneAiModule : Module() {
@@ -45,6 +47,15 @@ class PhoneAiModule : Module() {
   private var textModel: OrtSession? = null
   private var peopleModel: OrtSession? = null
   private lateinit var askTrash: AppContextActivityResultLauncher<ArrayList<String>, Boolean>
+  private lateinit var askChange: AppContextActivityResultLauncher<ArrayList<String>, Boolean>
+
+  /** Threads of its own, so photos are opened while a model runs. More than 3 open photos only fill the memory. */
+  private val openers = Executors.newFixedThreadPool(3)
+  private val opening = openers.asCoroutineDispatcher()
+  private val pictures = OpenAhead<FloatArray>(openers)
+  private val wholePhotos = OpenAhead<PeopleInput>(openers)
+  private val photos by lazy { PhotoReader(context.contentResolver) }
+  private val seen by lazy { File(context.noBackupFilesDir, SEEN_FILE) }
 
   override fun definition() = ModuleDefinition {
     Name("PhoneAi")
@@ -60,14 +71,15 @@ class PhoneAiModule : Module() {
       // Words come before photos. Letting go of the word model keeps 110 MB free while photos are read.
       textModel?.close()
       textModel = null
-      val square = loadSquare(Uri.parse(uri))
-      val input = try {
-        toModelInput(square)
-      } finally {
-        square.recycle()
-      }
+      val input = pictures.take(uri) { pictureInput(uri) }
       val env = OrtEnvironment.getEnvironment()
       OnnxTensor.createTensor(env, FloatBuffer.wrap(input), longArrayOf(1, 3, SIDE.toLong(), SIDE.toLong())).use { run(session, "pixel_values", it) }
+    }
+
+    // Opens a photo in the background. imageVector and personBoxes pick it up later.
+    Function("openAhead") { uri: String, people: Boolean ->
+      pictures.start(uri) { pictureInput(uri) }
+      if (people) wholePhotos.start(uri) { peopleInput(uri) }
     }
 
     AsyncFunction("textVector") { ids: List<Int> ->
@@ -80,14 +92,7 @@ class PhoneAiModule : Module() {
     // Every possible person as [score, share of the photo]. The app decides what counts (src/phoneAi/people.ts).
     AsyncFunction("personBoxes") { uri: String ->
       val session = peopleModel ?: open("people.onnx").also { peopleModel = it }
-      val photo = loadWhole(Uri.parse(uri))
-      val width = photo.width
-      val height = photo.height
-      val input = try {
-        toPeopleInput(photo)
-      } finally {
-        photo.recycle()
-      }
+      val (input, width, height) = wholePhotos.take(uri) { peopleInput(uri) }
       val side = PEOPLE_SIDE.toLong()
       OnnxTensor.createTensor(OrtEnvironment.getEnvironment(), FloatBuffer.wrap(input), longArrayOf(1, 3, side, side)).use { tensor ->
         session.run(mapOf("images" to tensor)).use { result ->
@@ -95,6 +100,19 @@ class PhoneAiModule : Module() {
           findPeople((result[0].value as Array<Array<FloatArray>>)[0], width, height)
         }
       }
+    }
+
+    // For the scan: see PhotoReader.smallCopy.
+    AsyncFunction("smallCopy") Coroutine { uri: String -> withContext(opening) { photos.smallCopy(Uri.parse(uri)) } }
+
+    // What the models saw before, in one file that Google backup leaves alone. The app knows its format (src/phoneAi/seen.ts).
+    AsyncFunction("readSeen") { if (seen.exists()) seen.readBytes() else ByteArray(0) }
+    AsyncFunction("addSeen") { bytes: ByteArray -> seen.appendBytes(bytes) }
+    AsyncFunction("clearSeen") { seen.delete(); Unit }
+
+    View(ZoomView::class) {
+      Events("onPress")
+      Prop("uri") { view: ZoomView, uri: String -> view.show(uri) }
     }
 
     // Progress for the user, and leave to keep working while another app is on screen.
@@ -105,7 +123,8 @@ class PhoneAiModule : Module() {
     AsyncFunction("battery") { readBattery() }
 
     RegisterActivityContracts {
-      askTrash = registerForActivityResult(TrashContract(this@PhoneAiModule))
+      askTrash = registerForActivityResult(AskContract(this@PhoneAiModule) { resolver, uris -> MediaStore.createTrashRequest(resolver, uris, true) })
+      askChange = registerForActivityResult(AskContract(this@PhoneAiModule) { resolver, uris -> MediaStore.createWriteRequest(resolver, uris) })
     }
 
     // What Android itself says about these photos, right now.
@@ -114,16 +133,20 @@ class PhoneAiModule : Module() {
     AsyncFunction("copyToAlbum") { id: String, album: String -> Gallery(context).copy(id, album) }
     AsyncFunction("trashOwn") { ids: List<String> -> Gallery(context).trashOwn(ids) }
 
-    AsyncFunction("showPhoto") { id: String ->
-      val photo = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id.toLong())
-      val open = Intent(Intent.ACTION_VIEW).setDataAndType(photo, "image/*")
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    // The gallery's own first screen, started afresh. There is no way to open one album that works in every gallery app.
+    AsyncFunction("openGallery") {
+      val open = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
       context.startActivity(open)
     }
 
     AsyncFunction("trash") Coroutine { ids: List<String> -> askTrash.launch(ArrayList(ids)) }
+    AsyncFunction("askChange") Coroutine { ids: List<String> -> askChange.launch(ArrayList(ids)) }
+    AsyncFunction("spots") { ids: List<String> -> Gallery(context).spots(ids) }
+    AsyncFunction("moveTo") { id: String, folder: String, name: String? -> Gallery(context).moveTo(id, folder, name) }
 
     OnDestroy {
+      openers.shutdownNow()
       imageModel?.close()
       textModel?.close()
       peopleModel?.close()
@@ -153,25 +176,24 @@ class PhoneAiModule : Module() {
       (result[0].value as Array<FloatArray>)[0].toList()
     }
 
-  /** The whole photo squeezed into 224 by 224, turned the right way up. The model was trained on squeezed photos. */
-  private fun loadSquare(uri: Uri): Bitmap {
-    val big = load(uri) { _, _ -> OPEN_SIDE to OPEN_SIDE }
-    return Bitmap.createScaledBitmap(big, SIDE, SIDE, true).also { big.recycle() }
+  private fun pictureInput(uri: String): FloatArray {
+    val square = photos.square(Uri.parse(uri), SIDE)
+    return try {
+      toModelInput(square)
+    } finally {
+      square.recycle()
+    }
   }
 
-  /** The whole photo, turned the right way up, with its long side at PEOPLE_SIDE. */
-  private fun loadWhole(uri: Uri): Bitmap = load(uri, ::fitSize)
+  private data class PeopleInput(val pixels: FloatArray, val width: Int, val height: Int)
 
-  private fun load(uri: Uri, size: (Int, Int) -> Pair<Int, Int>): Bitmap =
-    ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
-      val (w, h) = size(info.size.width, info.size.height)
-      decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-      decoder.setTargetSize(w, h)
+  private fun peopleInput(uri: String): PeopleInput {
+    val photo = photos.fitted(Uri.parse(uri), PEOPLE_SIDE)
+    return try {
+      PeopleInput(toPeopleInput(photo), photo.width, photo.height)
+    } finally {
+      photo.recycle()
     }
-
-  private fun fitSize(width: Int, height: Int): Pair<Int, Int> {
-    val scale = PEOPLE_SIDE.toFloat() / max(width, height)
-    return (width * scale).toInt().coerceIn(1, PEOPLE_SIDE) to (height * scale).toInt().coerceIn(1, PEOPLE_SIDE)
   }
 
   /** Blue, green, red planes with values 0 to 255. The photo sits top left; the rest is grey. */

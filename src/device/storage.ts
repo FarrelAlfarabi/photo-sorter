@@ -21,6 +21,11 @@ export async function rememberAlbum(id: string): Promise<void> {
   await AsyncStorage.setItem(OWN_ALBUMS, JSON.stringify(addIds(await loadOwnAlbums(), [id])));
 }
 
+export async function dropOwnAlbums(ids: string[]): Promise<void> {
+  const own = await loadOwnAlbums();
+  await AsyncStorage.setItem(OWN_ALBUMS, JSON.stringify(own.filter((id) => !ids.includes(id))));
+}
+
 export const loadKept = () => loadIds(KEPT);
 
 export const saveKept = (ids: Iterable<string>) => AsyncStorage.setItem(KEPT, JSON.stringify([...ids]));

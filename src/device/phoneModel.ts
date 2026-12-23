@@ -1,6 +1,13 @@
 // Talks to the model inside the app (modules/phone-ai). Not unit tested: it needs a real device.
 import { requireOptionalNativeModule } from "expo";
+import type { FilePhone } from "../app/moveAlbums";
 import type { PhoneModel } from "../phoneAi/runSort";
+import type { SeenFile } from "../phoneAi/seen";
+
+interface Scanner {
+  /** The photo as 180 by 160 pixels, 4 bytes each (red, green, blue, unused). Up to 3 run at the same time. */
+  smallCopy(uri: string): Promise<Uint8Array>;
+}
 
 interface Notices {
   workStarted(title: string): void;
@@ -8,7 +15,7 @@ interface Notices {
   workFinished(title: string, text: string): void;
 }
 
-interface Gallery {
+interface Gallery extends FilePhone {
   /** Shows Android's own question. True only means that the user tapped yes, not that every photo went. */
   trash(ids: string[]): Promise<boolean>;
   /** How many of these photos Android has now, in the trash or outside it. */
@@ -19,7 +26,8 @@ interface Gallery {
   trashOwn(ids: string[]): Promise<number>;
   /** Where the camera says these photos were taken. Photos that cannot be read are left out. */
   placesOf(ids: string[]): Promise<{ id: string; lat: number | null; lon: number | null; zone: string | null }[]>;
-  showPhoto(id: string): Promise<void>;
+  /** Opens the first screen of the user's gallery app. Fails when there is none. */
+  openGallery(): Promise<void>;
 }
 
-export const phoneModel = requireOptionalNativeModule<PhoneModel & Gallery & Notices & { phone: string }>("PhoneAi");
+export const phoneModel = requireOptionalNativeModule<PhoneModel & SeenFile & Scanner & Gallery & Notices & { phone: string }>("PhoneAi");

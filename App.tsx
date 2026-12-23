@@ -4,7 +4,7 @@ import { Alert, AppState, BackHandler, View } from "react-native";
 import { runJob } from "./src/app/job";
 import { mayRead } from "./src/app/mayRead";
 import { withoutPhotos } from "./src/app/savedScan";
-import type { MadeAlbums } from "./src/app/madeAlbums";
+import { madeCount, type MadeAlbums } from "./src/app/madeAlbums";
 import { buildCleanupPlan, type CleanupPlan } from "./src/core/cleanup";
 import { isReady, lastDays, type Choice, type Day, type Days, type Found } from "./src/core/choice";
 import { toggleKept, withoutKept, type Kept } from "./src/core/review";
@@ -14,8 +14,9 @@ import type { PhotoMeta } from "./src/core/types";
 import { askNotifications, jobPhone } from "./src/device/jobPhone";
 import { phoneModel } from "./src/device/phoneModel";
 import { corrections, lastScan, loadFindMoments, loadKept, loadMade, loadMoments, loadScanSpeed, saveFindMoments, saveKept, saveMade, saveMoments, saveScanSpeed } from "./src/device/storage";
-import { askAccess, canRemove, countChosen, daysAway, libraryShots, photoAccess, photosInTrash, photosStillThere, removeCopies, removePhotos, scanLibrary, selectMorePhotos, type Access, type ScanResult } from "./src/device/scan";
+import { askAccess, canRemove, countChosen, daysAway, libraryShots, photoAccess, photosInTrash, photosStillThere, removePhotos, scanLibrary, selectMorePhotos, type Access, undoMade, type ScanResult } from "./src/device/scan";
 import { createPhoneSorter } from "./src/phoneAi/runSort";
+import { createSeenStore } from "./src/phoneAi/seen";
 import { HomeScreen } from "./src/ui/HomeScreen";
 import { MomentScreen } from "./src/ui/MomentScreen";
 import type { MomentCard } from "./src/ui/MomentsCard";
@@ -42,7 +43,7 @@ type Route = { name: "home" } | { name: "moment"; moment: MomentCard } | { name:
 
 export default function App() {
   // One sorter for the whole app, so a photo is read once however often a trip is sorted.
-  const sorter = useMemo(() => (phoneModel ? createPhoneSorter(phoneModel, () => performance.now(), corrections) : null), []);
+  const sorter = useMemo(() => (phoneModel ? createPhoneSorter(phoneModel, () => performance.now(), corrections, undefined, createSeenStore(phoneModel)) : null), []);
   const tz = -new Date().getTimezoneOffset();
   const [route, setRoute] = useState<Route>({ name: "home" });
   const [progress, setProgress] = useState<string | null>(null);
@@ -241,18 +242,34 @@ export default function App() {
     saveMade(next);
   }
 
-  /** Moves only the copies the app made to the trash. True when they are gone. */
-  function undoAlbums(albums: MadeAlbums): Promise<boolean> {
+  /** Moved photos have a new file address, also in the saved scan. */
+  function newUris(uris: Record<string, string>) {
+    if (!scan) return;
+    const next = { ...scan, uris: { ...scan.uris, ...uris } };
+    setScan(next);
+    const { name, photos, notes, plan } = next;
+    lastScan.save({ choice, name, photos, uris: next.uris, notes, plan });
+  }
+
+  /** Puts moved photos back and moves the copies to the trash. Gives back what is not undone, null when all is. */
+  function undoAlbums(albums: MadeAlbums): Promise<MadeAlbums | null> {
+    const moved = albums.moved?.length ?? 0;
+    const what = [
+      ...(moved ? [`${moved} moved photo${moved === 1 ? " goes" : "s go"} back to the old folder. Android asks you to allow it.`] : []),
+      ...(albums.copies.length ? ["The copies go to the trash. Your original photos stay."] : []),
+      "Anything you added to the albums stays.",
+    ];
     return new Promise((done) =>
-      Alert.alert("Undo these albums?", "The copies go to the trash. Your original photos, and anything you added to the albums, stay.", [
-        { text: "Keep albums", style: "cancel", onPress: () => done(false) },
+      Alert.alert("Undo these albums?", what.join(" "), [
+        { text: "Keep albums", style: "cancel", onPress: () => done(albums) },
         {
           text: "Undo",
           onPress: async () => {
-            const gone = await removeCopies(albums).catch(() => 0);
-            if (gone) rememberMade(null);
-            else Alert.alert("Could not undo", "The copies could not be moved. You can remove the albums in your gallery app.");
-            done(gone > 0);
+            const { left, uris } = await undoMade(albums).catch(() => ({ left: albums, uris: {} }));
+            if (Object.keys(uris).length) newUris(uris);
+            rememberMade(left);
+            if (left) Alert.alert("Not everything was undone", `${madeCount(left)} photo${madeCount(left) === 1 ? " is" : "s are"} still in the new albums. You can try Undo again.`);
+            done(left);
           },
         },
       ], { cancelable: false }),
@@ -302,6 +319,7 @@ export default function App() {
         onBack={() => setRoute({ name: "home" })}
         onMade={rememberMade}
         onUndo={undoAlbums}
+        onUris={newUris}
         notes={scan.notes}
         onReview={() => setRoute({ name: "review", from: set })}
       />

@@ -1,7 +1,7 @@
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { isReady, scanText, type Choice, type Found } from "../core/choice";
 import type { CleanupPlan } from "../core/cleanup";
-import type { MadeAlbums } from "../app/madeAlbums";
+import { madeCount, type MadeAlbums } from "../app/madeAlbums";
 import type { PhotoSet, PhotoSets } from "../core/days";
 import type { Access } from "../device/scan";
 import { Button } from "./Button";
@@ -112,7 +112,7 @@ export function HomeScreen(p: Props) {
       {p.made && (
         <View style={s.card}>
           <Text style={s.h3}>Albums made last</Text>
-          <Text style={s.body}>{`${p.made.names.join(", ")}. ${p.made.copies.length} photo${p.made.copies.length === 1 ? "" : "s"} copied.`}</Text>
+          <Text style={s.body}>{`${p.made.names.join(", ")}. ${madeCount(p.made)} photo${madeCount(p.made) === 1 ? "" : "s"}.`}</Text>
           <Button label="Undo these albums" kind="ghost" onPress={() => p.onUndoAlbums(p.made!)} disabled={busy} />
         </View>
       )}

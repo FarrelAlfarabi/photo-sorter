@@ -1,31 +1,29 @@
 // Talks to the phone (photo library, image shrinking). Not unit tested: it needs a real device.
 // All the decisions live in src/core, src/app and src/phoneAi, which are tested.
 import * as MediaLibrary from "expo-media-library/legacy";
-import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
-import jpeg from "jpeg-js";
 import { analyseGray } from "../core/analysis";
+import { workAhead } from "../app/ahead";
 import { allShots, newestPhotos, photosFor, stillThere, type Library, type Saved } from "../app/choosePhotos";
 import { copyAlbums } from "../app/copyAlbums";
 import type { MadeAlbums } from "../app/madeAlbums";
+import { moveAlbums, undoAlbums } from "../app/moveAlbums";
 import { moveToTrash } from "../app/trash";
+import type { AlbumPlanItem } from "../core/albums";
 import type { Choice, Day, Found } from "../core/choice";
 import { cluePhotos, type Shot } from "../core/moments";
 import { awayDays, zoneMinutes } from "../core/places";
 import type { PhotoAnalysis, PhotoMeta } from "../core/types";
-import { base64ToBytes, rgbaToGray, toPhotoMeta, whenTaken } from "./convert";
+import { rgbaToGray, toPhotoMeta, whenTaken } from "./convert";
 import { phoneModel } from "./phoneModel";
-import { loadOwnAlbums, rememberAlbum, saveMade } from "./storage";
+import { dropOwnAlbums, loadOwnAlbums, rememberAlbum, saveMade } from "./storage";
 
 const W = 180;
 const H = 160;
 const PAGE = 500;
 /** About a year of days with photos: enough to learn where the user normally is. */
 const CLUE_DAYS = 365;
-/**
- * Halves the picture step by step. Android's own shrink skips most pixels when it goes from 4000 to 180 in one go,
- * which makes smeared photos look crisp. In steps, every pixel counts.
- */
-const SHRINK = [8, 4, 2, 1].map((k) => ({ resize: { width: W * k, height: H * k } }));
+/** Photos opened at the same time. More than this only fills the memory. */
+const AT_ONCE = 3;
 
 export interface ScanResult {
   photos: PhotoMeta[];
@@ -125,29 +123,19 @@ export async function scanLibrary(
   const analysis: Record<string, PhotoAnalysis> = {};
   const uris: Record<string, string> = {};
 
-  let done = 0;
-  for (const asset of assets) {
-    if (stopped()) break;
+  const read = async (asset: MediaLibrary.Asset) => {
     const info = await photoInfo(asset.id);
-    if (!info) {
-      onProgress(++done, assets.length);
-      continue; // Deleted while the scan was running.
-    }
-    photos.push(toPhotoMeta(asset, info));
-    uris[asset.id] = asset.uri;
-    try {
-      const small = await manipulateAsync(info.localUri ?? asset.uri, SHRINK, {
-        format: SaveFormat.JPEG,
-        base64: true,
-        compress: 0.9,
-      });
-      const decoded = jpeg.decode(base64ToBytes(small.base64!), { useTArray: true });
-      const gray = rgbaToGray(decoded.data);
-      analysis[asset.id] = analyseGray(gray, decoded.width, decoded.height);
-    } catch {
-      // Leave this photo without analysis: it is never flagged as blurry or duplicate.
-    }
-    onProgress(++done, assets.length);
+    if (!info) return null; // Deleted while the scan was running.
+    // A photo without analysis is never flagged as blurry or duplicate.
+    const pixels = await phoneModel?.smallCopy(info.localUri ?? asset.uri).catch(() => null);
+    return { asset, meta: toPhotoMeta(asset, info), analysis: pixels && analyseGray(rgbaToGray(pixels), W, H) };
+  };
+  const found = await workAhead(assets, AT_ONCE, read, { onDone: (done) => onProgress(done, assets.length), stopped });
+  for (const photo of found) {
+    if (!photo) continue;
+    photos.push(photo.meta);
+    uris[photo.asset.id] = photo.asset.uri;
+    if (photo.analysis) analysis[photo.asset.id] = photo.analysis;
   }
   return { photos, analysis, uris, chosen: assets.length, unchecked: photos.length - Object.keys(analysis).length };
 }
@@ -173,25 +161,61 @@ export async function daysAway(shots: Shot[]): Promise<Map<Day, boolean>> {
 /** Which of these photos were not deleted since. */
 export const photosStillThere = (photos: Saved[]) => stillThere(photos, library);
 
-/** Creates one album per item, copying (never moving) photos. Each copy is written down at once, so it can always be undone. */
-export function createAlbums(items: { name: string; photoIds: string[] }[], onProgress: (done: number, total: number) => void): Promise<MadeAlbums> {
+type Progress = (done: number, total: number) => void;
+
+/** Creates one album per item, copying photos. Each copy is written down at once, so it can always be undone. */
+function copyInto(items: AlbumPlanItem[], onProgress: Progress, before?: MadeAlbums): Promise<MadeAlbums> {
   let last = "";
   const onCopy = async (made: MadeAlbums, albumId: string) => {
     if (albumId !== last) await rememberAlbum((last = albumId));
     await saveMade(made);
   };
-  return copyAlbums(items, (id, album) => phoneModel!.copyToAlbum(id, album), onCopy, onProgress);
+  return copyAlbums(items, (id, album) => phoneModel!.copyToAlbum(id, album), onCopy, onProgress, before);
+}
+
+export interface CreatedAlbums {
+  made: MadeAlbums;
+  /** Photos that are in the new albums now, counted in Android's own list. */
+  there: number;
+  moved: number;
+  mustCopy: number;
+  /** New file addresses of moved photos. */
+  uris: Record<string, string>;
+}
+
+/** Null when the user did not allow the app to move photos. Nothing has changed then. */
+export async function createAlbums(items: AlbumPlanItem[], how: "copy" | "move", onProgress: Progress, before?: MadeAlbums): Promise<CreatedAlbums | null> {
+  const went = how === "move" ? await moveAlbums(items, phoneModel!, saveMade, onProgress, before) : null;
+  if (how === "move" && !went) return null;
+  const old = went?.made ?? before;
+  const toCopy = went?.mustCopy ?? items;
+  const made = toCopy.length ? await copyInto(toCopy, onProgress, old) : old!;
+  // The app skips albums it made itself, because they hold copies. Moved photos are the originals, so they must stay in view.
+  if (went?.moved) await forgetAlbums(went.made.names);
+  const copied = made.copies.slice(old?.copies.length ?? 0);
+  return {
+    made,
+    there: (went?.moved ?? 0) + (copied.length ? await photosInGallery(copied) : 0),
+    moved: went?.moved ?? 0,
+    mustCopy: copied.length,
+    uris: went?.uris ?? {},
+  };
+}
+
+/** The app reads these albums again from now on. */
+async function forgetAlbums(names: string[]): Promise<void> {
+  const albums = await MediaLibrary.getAlbumsAsync();
+  await dropOwnAlbums(albums.filter((a) => names.includes(a.title)).map((a) => a.id));
 }
 
 /** Asks Android itself, so the app never says "done" about photos that did not arrive. */
 export const photosInGallery = (ids: string[]): Promise<number> => phoneModel!.countPhotos(ids, false);
 export const photosInTrash = (ids: string[]): Promise<number> => phoneModel!.countPhotos(ids, true);
 
-/** Undo: moves the copies the app made to the trash. Originals and anything else in the album stay. Returns how many went. */
-export const removeCopies = (made: MadeAlbums): Promise<number> => phoneModel!.trashOwn(made.copies);
+/** Undo: puts moved photos back in their old folder and moves the copies the app made to the trash. Anything else in the album stays. */
+export const undoMade = (made: MadeAlbums) => undoAlbums(made, phoneModel!, (ids) => phoneModel!.trashOwn(ids));
 
-/** Opens a photo in the user's gallery app. */
-export const showPhoto = (id: string): Promise<void> => phoneModel!.showPhoto(id);
+export const openGallery = (): Promise<void> => phoneModel!.openGallery();
 
 export const canRemove = phoneModel !== null;
 

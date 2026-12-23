@@ -53,9 +53,11 @@ export async function sortTrip(inp: SortTripInput): Promise<SortTripResult> {
 
 /** Shared pictures lose their real date, and Android then gives the date they were saved. So that date is not used. */
 function toPhonePhoto(p: PhotoMeta, uri: string): PhonePhoto {
-  if (p.hasCameraExif === false || p.roughTime) return { id: p.id, uri };
+  // Android can give the number of a deleted photo to a new one, and a photo can be edited. The key tells them apart.
+  const key = p.changedAt === undefined ? {} : { key: [p.id, p.filename, p.takenAt, p.width, p.height, p.changedAt].join("|") };
+  if (p.hasCameraExif === false || p.roughTime) return { id: p.id, uri, ...key };
   const place = p.lat !== undefined && p.lon !== undefined ? { lat: p.lat, lon: p.lon } : {};
-  return { id: p.id, uri, moment: { takenAt: p.takenAt, ...place } };
+  return { id: p.id, uri, ...key, moment: { takenAt: p.takenAt, ...place } };
 }
 
 /** One line for the result screen, so photos never vanish without a word. Empty when nothing was left out. */

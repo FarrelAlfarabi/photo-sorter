@@ -18,6 +18,7 @@ android {
 dependencies {
   implementation 'androidx.core:core-ktx:1.17.0'
   implementation 'androidx.activity:activity-ktx:1.11.0'
+  implementation 'com.davemorrissey.labs:subsampling-scale-image-view-androidx:3.10.0' // Zooming. Apache 2.0.
   implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.32.0'
 }
 

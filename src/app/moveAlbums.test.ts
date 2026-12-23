@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MadeAlbums } from "./madeAlbums";
-import { moveAlbums, putBack, type FilePhone, type Spot } from "./moveAlbums";
+import { moveAlbums, putBack, undoAlbums, type FilePhone, type Spot } from "./moveAlbums";
 
 /** A phone with these photos in its folders. */
 function phone(files: Record<string, string>, over: Partial<FilePhone> = {}) {
@@ -111,5 +111,22 @@ describe("putting moved photos back", () => {
     const p = phone({ 1: "Pictures/a/", 2: "Pictures/a/" });
     const move = p.it.moveTo;
     expect((await putBack(moved, { ...p.it, moveTo: async (id, f, n) => (id === "1" ? Promise.reject(new Error("x")) : move(id, f, n)) })).left).toEqual([moved[0]]);
+  });
+});
+
+describe("undo", () => {
+  const made: MadeAlbums = { names: ["a"], copies: ["7", "8"], moved: [{ id: "1", folder: camera, name: "1.jpg" }] };
+  it("trashes the copies and puts the moved photos back", async () => {
+    const p = phone({ 1: "Pictures/a/" });
+    const trashed: string[][] = [];
+    const out = await undoAlbums(made, p.it, async (ids) => (trashed.push(ids), ids.length));
+    expect(out.left).toBeNull();
+    expect(trashed).toEqual([["7", "8"]]);
+    expect(out.uris).toEqual({ 1: "file:///DCIM/Camera/1.jpg" });
+  });
+  it("keeps the record of what is not undone yet", async () => {
+    const p = phone({ 1: "Pictures/a/" }, { askChange: async () => false });
+    expect((await undoAlbums(made, p.it, async () => 2)).left).toEqual({ ...made, copies: [] });
+    expect((await undoAlbums(made, phone({}).it, async () => 0)).left).toEqual({ names: ["a"], copies: ["7", "8"], moved: [] });
   });
 });

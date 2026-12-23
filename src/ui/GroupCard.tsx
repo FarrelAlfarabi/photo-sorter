@@ -1,6 +1,6 @@
-import { useState } from "react";
 import { Image, Pressable, Text, View } from "react-native";
 import type { Group } from "../core/groups";
+import { Button } from "./Button";
 import { colors, s } from "./theme";
 
 const FEW = 12;
@@ -8,49 +8,42 @@ const FEW = 12;
 interface Props {
   group: Group;
   uris: Record<string, string>;
-  /** The photo being moved, if any. */
-  picked: string | null;
-  /** Leave out when photos cannot be moved. */
-  onPick?(id: string): void;
+  /** Opens the album: large at one photo, or the whole grid when null. */
+  onOpen(index: number | null): void;
+  /** Whether an album is made of it. Left out for groups that never become one. */
+  tick?: { on: boolean; onToggle(): void };
+  /** The album is in the gallery already. */
+  made?: boolean;
 }
 
-/** One sorted group. Shows a few photos first, all of them on request. */
-export function GroupCard({ group, uris, picked, onPick }: Props) {
-  const [all, setAll] = useState(false);
-  const ids = all ? group.photoIds : group.photoIds.slice(0, FEW);
+/** One sorted group with its first photos. */
+export function GroupCard({ group, uris, onOpen, tick, made }: Props) {
   return (
     <View style={s.card}>
-      <Text style={s.h3}>{`${group.name} (${group.photoIds.length})`}</Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
-        {ids.map((id, i) => (
+      <View style={[s.row, { justifyContent: "space-between", flexWrap: "nowrap" }]}>
+        <Text style={[s.h3, { flexShrink: 1 }]}>{`${group.name} (${group.photoIds.length})`}</Text>
+        {made && <Text style={s.small}>In your gallery</Text>}
+        {tick && !made && (
           <Pressable
-            key={id}
-            onPress={onPick && (() => onPick(id))}
-            disabled={!onPick}
-            accessibilityRole="button"
-            accessibilityLabel={`${group.name} photo ${i + 1}`}
-            accessibilityState={{ selected: id === picked }}
+            onPress={tick.onToggle}
+            hitSlop={10}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: tick.on }}
+            accessibilityLabel={`Create album ${group.name}`}
+            style={[s.chip, tick.on && s.chipOn]}
           >
-            <Image
-              source={{ uri: uris[id] }}
-              resizeMethod="resize"
-              style={{
-                width: 72,
-                height: 72,
-                borderRadius: 6,
-                backgroundColor: colors.line,
-                borderWidth: id === picked ? 4 : 0,
-                borderColor: colors.brand,
-              }}
-            />
+            <Text style={tick.on ? s.chipOnText : s.chipText}>{tick.on ? "✓ Create" : "Skipped"}</Text>
+          </Pressable>
+        )}
+      </View>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
+        {group.photoIds.slice(0, FEW).map((id, i) => (
+          <Pressable key={id} onPress={() => onOpen(i)} accessibilityRole="button" accessibilityLabel={`${group.name} photo ${i + 1}`}>
+            <Image source={{ uri: uris[id] }} resizeMethod="resize" style={{ width: 72, height: 72, borderRadius: 6, backgroundColor: colors.line }} />
           </Pressable>
         ))}
       </View>
-      {group.photoIds.length > FEW && (
-        <Pressable onPress={() => setAll(!all)} accessibilityRole="button">
-          <Text style={s.back}>{all ? "Show fewer" : `Show all ${group.photoIds.length}`}</Text>
-        </Pressable>
-      )}
+      {group.photoIds.length > 1 && <Button label={`View all ${group.photoIds.length} in ${group.name}`} kind="ghost" onPress={() => onOpen(null)} />}
     </View>
   );
 }

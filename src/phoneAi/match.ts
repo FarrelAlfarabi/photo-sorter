@@ -61,9 +61,19 @@ export function averageUnit(vectors: Vector[]): Float32Array {
   return unit(sum);
 }
 
-function dot(a: Vector, b: Vector): number {
-  let sum = 0;
-  for (let i = 0; i < a.length; i++) sum += a[i] * b[i];
+/** Answers of `dot`, so that sorting the same photos again by other groups only works out what is new. */
+const known = new WeakMap<object, WeakMap<object, number>>();
+
+/** Vectors must not change after their first use here. */
+function dot(photo: Vector, word: Vector): number {
+  let answers = known.get(photo);
+  if (!answers) known.set(photo, (answers = new WeakMap()));
+  let sum = answers.get(word);
+  if (sum === undefined) {
+    sum = 0;
+    for (let i = 0, n = photo.length; i < n; i++) sum += photo[i] * word[i];
+    answers.set(word, sum);
+  }
   return sum;
 }
 

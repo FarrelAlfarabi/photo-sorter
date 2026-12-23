@@ -1,7 +1,7 @@
 import type { PhotoAnalysis } from "./types";
 
 /** Hash of a 9 by 8 grayscale grid: each bit says "is this pixel brighter than its right neighbour". */
-export function dHash(gray: number[]): string {
+export function dHash(gray: ArrayLike<number>): string {
   if (gray.length !== 72) throw new Error(`dHash needs 72 values (9x8), got ${gray.length}`);
   let bits = 0n;
   for (let y = 0; y < 8; y++) {
@@ -29,31 +29,42 @@ export const bitsApart = (a: HashBits, b: HashBits): number => ones(a[0] ^ b[0])
 export const hammingDistance = (a: string, b: string): number => bitsApart(hashBits(a), hashBits(b));
 
 /** Sharpness score: how much the second derivative varies. Blurry pictures score low. */
-export function laplacianVariance(gray: number[], width: number, height: number): number {
+export function laplacianVariance(gray: ArrayLike<number>, width: number, height: number): number {
   if (gray.length !== width * height) throw new Error("grid size does not match width x height");
-  const responses: number[] = [];
+  const count = (width - 2) * (height - 2);
+  if (width < 3 || height < 3) return 0;
+  const responses = new Float64Array(count);
+  let sum = 0;
+  let n = 0;
   for (let y = 1; y < height - 1; y++) {
-    for (let x = 1; x < width - 1; x++) {
-      const i = y * width + x;
-      responses.push(gray[i - 1] + gray[i + 1] + gray[i - width] + gray[i + width] - 4 * gray[i]);
+    for (let i = y * width + 1, end = i + width - 2; i < end; i++) {
+      const v = gray[i - 1] + gray[i + 1] + gray[i - width] + gray[i + width] - 4 * gray[i];
+      responses[n++] = v;
+      sum += v;
     }
   }
-  if (responses.length === 0) return 0;
-  const mean = responses.reduce((s, v) => s + v, 0) / responses.length;
-  return responses.reduce((s, v) => s + (v - mean) ** 2, 0) / responses.length;
+  const mean = sum / count;
+  let spread = 0;
+  for (let i = 0; i < count; i++) {
+    const off = responses[i] - mean;
+    spread += off * off;
+  }
+  return spread / count;
 }
 
 /** Shrinks a grayscale grid by averaging blocks. Sizes must divide evenly. */
-export function downsampleGray(gray: number[], w: number, h: number, outW: number, outH: number): number[] {
+export function downsampleGray(gray: ArrayLike<number>, w: number, h: number, outW: number, outH: number): number[] {
   if (w % outW !== 0 || h % outH !== 0) throw new Error("Sizes must divide evenly");
   const bw = w / outW;
   const bh = h / outH;
+  const pixels = bw * bh;
   const out: number[] = [];
   for (let oy = 0; oy < outH; oy++) {
     for (let ox = 0; ox < outW; ox++) {
       let sum = 0;
-      for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) sum += gray[(oy * bh + y) * w + ox * bw + x];
-      out.push(sum / (bw * bh));
+      let i = oy * bh * w + ox * bw;
+      for (let y = 0; y < bh; y++, i += w - bw) for (let end = i + bw; i < end; i++) sum += gray[i];
+      out.push(sum / pixels);
     }
   }
   return out;
@@ -66,7 +77,7 @@ const REBLUR = 5;
  * Blurs the picture again, sideways and up and down, and measures how much of the pixel-to-pixel change disappears.
  * Takes the weaker direction, because a moving hand smears one direction only.
  */
-export function crispness(gray: number[], width: number, height: number): number {
+export function crispness(gray: ArrayLike<number>, width: number, height: number): number {
   if (gray.length !== width * height) throw new Error("grid size does not match width x height");
   const alongRows = detailLost(gray, height, width, width, 1);
   const alongColumns = detailLost(gray, width, height, 1, width);
@@ -74,18 +85,20 @@ export function crispness(gray: number[], width: number, height: number): number
 }
 
 /** `lines` lines of `length` pixels. `lineStep` jumps to the next line, `step` to the next pixel in a line. */
-function detailLost(gray: number[], lines: number, length: number, lineStep: number, step: number): number {
+function detailLost(gray: ArrayLike<number>, lines: number, length: number, lineStep: number, step: number): number {
   const half = (REBLUR - 1) / 2;
   let total = 0;
   let lost = 0;
   for (let line = 0; line < lines; line++) {
-    const at = (k: number) => gray[line * lineStep + k * step];
-    for (let k = half; k + half + 1 < length; k++) {
-      const change = Math.abs(at(k + 1) - at(k));
+    let i = line * lineStep + half * step;
+    for (let k = half; k + half + 1 < length; k++, i += step) {
+      let change = gray[i + step] - gray[i];
+      if (change < 0) change = -change;
       // The blurred copy changes by (pixel entering the window - pixel leaving it) / window size.
-      const changeAfterBlur = Math.abs(at(k + half + 1) - at(k - half)) / REBLUR;
+      let afterBlur = (gray[i + (half + 1) * step] - gray[i - half * step]) / REBLUR;
+      if (afterBlur < 0) afterBlur = -afterBlur;
       total += change;
-      lost += Math.max(0, change - changeAfterBlur);
+      if (change > afterBlur) lost += change - afterBlur;
     }
   }
   return total === 0 ? 0 : lost / total;
@@ -109,7 +122,7 @@ export function sameDetail(a: Uint8Array, b: Uint8Array): number {
 }
 
 /** Everything the clean up needs from one small grey copy. Sizes must be multiples of 90x80 and 9x8. */
-export function analyseGray(gray: number[], width: number, height: number): PhotoAnalysis {
+export function analyseGray(gray: ArrayLike<number>, width: number, height: number): PhotoAnalysis {
   const small = downsampleGray(gray, width, height, 90, 80);
   return {
     hash: dHash(downsampleGray(gray, width, height, 9, 8)),

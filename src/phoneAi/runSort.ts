@@ -108,7 +108,9 @@ export function createPhoneSorter(model: PhoneModel, now: () => number, correcti
       const notPhotos = new Set<string>();
       await recall(photos);
       const needsVector = (p: PhonePhoto) => !photoVectors.has(p.id);
-      const needsPeople = (p: PhonePhoto) => usesPeople && !personShares.has(p.id);
+      // Pictures of screens and papers go in no group, so who is in them does not matter.
+      const isNotPhoto = (p: PhonePhoto) => !needsVector(p) && known.isNotPhoto(photoVectors.get(p.id)!);
+      const needsPeople = (p: PhonePhoto) => usesPeople && !personShares.has(p.id) && !isNotPhoto(p);
       const unread = photos.filter((p) => needsVector(p) || needsPeople(p));
       let opened = 0;
       let reading = 0;
@@ -120,18 +122,15 @@ export function createPhoneSorter(model: PhoneModel, now: () => number, correcti
           const t = now();
           try {
             if (needsVector(p)) photoVectors.set(p.id, averageUnit([await model.imageVector(p.uri)]));
-            const vector = photoVectors.get(p.id)!;
-            // Pictures of screens and papers go in no group, so who is in them does not matter.
-            if (needsPeople(p) && !known.isNotPhoto(vector)) personShares.set(p.id, biggestPerson(await model.personBoxes(p.uri)));
+            if (needsPeople(p)) personShares.set(p.id, biggestPerson(await model.personBoxes(p.uri)));
             perPhotoMs.push(now() - t);
-            if (store && p.key) saving.push(store.add(p.key, { vector, share: personShares.get(p.id) }).catch(() => undefined));
+            if (store && p.key) saving.push(store.add(p.key, { vector: photoVectors.get(p.id)!, share: personShares.get(p.id) }).catch(() => undefined));
           } catch {
             failed++; // Shown to the user as Not sure and counted in the report.
           }
         }
-        const vector = photoVectors.get(p.id) ?? null;
-        vectors[p.id] = vector;
-        if (vector && known.isNotPhoto(vector)) notPhotos.add(p.id);
+        vectors[p.id] = photoVectors.get(p.id) ?? null;
+        if (isNotPhoto(p)) notPhotos.add(p.id);
         const share = personShares.get(p.id);
         if (usesPeople && share !== undefined) shares[p.id] = share;
         onProgress?.(i + 1, photos.length);
@@ -148,14 +147,14 @@ export function createPhoneSorter(model: PhoneModel, now: () => number, correcti
       return { ...match, speed: { perPhotoMs, failed, loadMs, wordsMs, totalMs, before, after: await model.battery() } };
     },
 
-    /** The user moved a photo from one group of this request to another. Group names as shown; anything else is Not sure. */
-    async move(request: string, photoId: string, from: string, to: string): Promise<void> {
+    /** The user moved photos to another group of this request. Group names as shown; anything else is Not sure. */
+    async move(request: string, photos: { id: string; from: string }[], to: string): Promise<void> {
       const groups = parseGroups(request);
       const key = (name: string) => {
         const g = groups.find((x) => x.name === name);
         return g ? groupKey(g) : null;
       };
-      await corrections.add({ photoId, vector: photoVectors.get(photoId) ?? null, from: key(from), to: key(to) });
+      await corrections.add(...photos.map(({ id, from }) => ({ photoId: id, vector: photoVectors.get(id) ?? null, from: key(from), to: key(to) })));
     },
   };
 }

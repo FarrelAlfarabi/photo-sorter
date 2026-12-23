@@ -44,14 +44,27 @@ export function albumPlan(tripName: string, groups: Group[], opts: { skip?: stri
   return out;
 }
 
+const many = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const photosIn = (plan: AlbumPlanItem[]) => plan.reduce((sum, a) => sum + a.photoIds.length, 0);
+
+/** Albums are copies and copies take space, so the button says how many. `more`: some albums were made already. */
+export function createLabel(plan: AlbumPlanItem[], more: boolean, how: "copy" | "move" = "copy"): string {
+  if (!plan.length) return "Tick an album to create it";
+  return `Create ${many(plan.length, more ? "more album" : "album")}, ${how} ${many(photosIn(plan), "photo")}`;
+}
+
 /** What to tell the user after making albums. `photos` was counted in the gallery afterwards. */
-export function albumsText(plan: AlbumPlanItem[], albums: number, photos: number): string {
-  const wanted = plan.reduce((sum, a) => sum + a.photoIds.length, 0);
-  const many = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+export function albumsText(plan: AlbumPlanItem[], albums: number, photos: number, went: { moved: number; mustCopy: number } = { moved: 0, mustCopy: 0 }): string {
+  const wanted = photosIn(plan);
   return [
-    ...(photos < wanted ? [`Only ${photos} of ${wanted} photos could be copied.`] : []),
+    ...(photos < wanted ? [`Only ${photos} of ${wanted} photos could be ${went.moved ? "moved or copied" : "copied"}.`] : []),
     `Your gallery now has ${many(albums, "new album")} with ${many(photos, "photo")}, such as "${plan[0].name}".`,
-    "The photos were copied, so the originals are still where they were.",
-    "Some gallery apps put new albums further down the list. Tap Undo to remove them.",
+    ...(went.moved
+      ? [
+          `${many(went.moved, "photo")} ${went.moved === 1 ? "was" : "were"} moved out of ${went.moved === 1 ? "its" : "their"} old folder.`,
+          ...(went.mustCopy ? [`${many(went.mustCopy, "photo")} ${went.mustCopy === 1 ? "was" : "were"} copied instead, because Android would not let the app put ${went.mustCopy === 1 ? "it" : "them"} back later.`] : []),
+        ]
+      : ["The photos were copied, so the originals are still where they were."]),
+    `Some gallery apps put new albums further down the list. Tap Undo to ${went.moved ? "put everything back" : "remove them"}.`,
   ].join(" ");
 }

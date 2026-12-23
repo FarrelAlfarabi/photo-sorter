@@ -9,6 +9,8 @@ export interface PhotoMeta {
   width: number;
   height: number;
   filename: string;
+  /** When the file was last changed. Scans saved by 1.5.0 and older do not have it. */
+  changedAt?: number;
   /** True when the file has a camera make/model in its EXIF. Screenshots do not. */
   hasCameraExif?: boolean;
 }

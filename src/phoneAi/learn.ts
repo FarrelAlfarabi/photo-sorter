@@ -68,11 +68,15 @@ export function createCorrections(storage: KeyValueStorage) {
 
   return {
     all,
-    async add(c: Correction): Promise<void> {
-      const now = [c.from, c.to].filter((k) => k !== null);
-      // The newest move wins: drop earlier ones for this photo that touch the same groups.
-      const others = (await all()).filter((o) => o.photoId !== c.photoId || !now.some((k) => k === o.from || k === o.to));
-      await save([...others, c].slice(-MAX_CORRECTIONS));
+    /** Saved once, however many there are. */
+    async add(...added: Correction[]): Promise<void> {
+      let next = await all();
+      for (const c of added) {
+        const now = [c.from, c.to].filter((k) => k !== null);
+        // The newest move wins: drop earlier ones for this photo that touch the same groups.
+        next = [...next.filter((o) => o.photoId !== c.photoId || !now.some((k) => k === o.from || k === o.to)), c];
+      }
+      await save(next.slice(-MAX_CORRECTIONS));
     },
     clear: () => save([]),
   };

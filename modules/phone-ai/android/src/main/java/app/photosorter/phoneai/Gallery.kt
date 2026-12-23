@@ -83,6 +83,25 @@ class Gallery(private val context: Context) {
     }
   }
 
+  /** Where these photos are now. Photos that are gone are left out. */
+  fun spots(ids: List<String>): List<Map<String, String>> = ids.mapNotNull { id ->
+    try {
+      val (folder, name, path) = read(photo(id), Media.RELATIVE_PATH, Media.DISPLAY_NAME, Media.DATA)
+      mapOf("id" to id, "folder" to folder, "name" to name, "uri" to Uri.fromFile(File(path)).toString())
+    } catch (e: IOException) {
+      null
+    }
+  }
+
+  /** Renames the file into another folder. Android keeps its number, date and place, and refuses unless the user said yes. */
+  fun moveTo(id: String, folder: String, name: String?) {
+    val values = ContentValues().apply {
+      put(Media.RELATIVE_PATH, folder)
+      if (name != null) put(Media.DISPLAY_NAME, name)
+    }
+    if (resolver.update(photo(id), values, null, null) == 0) throw IOException("The photo is gone")
+  }
+
   /** Without this, Android takes the place out of the copy. */
   private fun withPlace(uri: Uri): Uri =
     if (context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED) MediaStore.setRequireOriginal(uri) else uri

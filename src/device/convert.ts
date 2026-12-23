@@ -43,6 +43,7 @@ export function toPhotoMeta(asset: AssetLike, info: AssetInfoLike): PhotoMeta {
     filename: asset.filename,
     width: asset.width,
     height: asset.height,
+    changedAt: asset.modificationTime,
     ...whenTaken(asset),
     lat: info.location?.latitude,
     lon: info.location?.longitude,
@@ -51,17 +52,8 @@ export function toPhotoMeta(asset: AssetLike, info: AssetInfoLike): PhotoMeta {
 }
 
 /** Standard luma weights (ITU-R BT.601). Input is RGBA bytes, output one brightness per pixel. */
-export function rgbaToGray(rgba: Uint8Array): number[] {
-  const out: number[] = [];
-  for (let i = 0; i + 3 < rgba.length; i += 4) {
-    out.push(0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2]);
-  }
-  return out;
-}
-
-export function base64ToBytes(b64: string): Uint8Array {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+export function rgbaToGray(rgba: Uint8Array): Float64Array {
+  const out = new Float64Array(rgba.length >> 2);
+  for (let i = 0, k = 0; k < out.length; i += 4, k++) out[k] = 0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2];
   return out;
 }
