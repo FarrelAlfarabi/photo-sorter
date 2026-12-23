@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareShots, isSameShot } from "./sameShot";
+import { isSameShot } from "./sameShot";
 
 const W = 90;
 const H = 80;
@@ -38,13 +38,13 @@ describe("isSameShot", () => {
   });
   it("gives the same answer whichever photo comes first", () => {
     const other = shoot(street, { dx: 3, dy: 2 });
-    expect(isSameShot(first, other)).toBe(isSameShot(other, first));
-    expect(compareShots(first, other).match).toBeGreaterThan(0.95);
+    expect(isSameShot(first, other)).toBe(true);
+    expect(isSameShot(other, first)).toBe(true);
   });
   it("is quick enough to run on every pair of photos taken seconds apart", () => {
     const other = shoot(street, { dx: 2 });
     const start = performance.now();
     for (let i = 0; i < 100; i++) isSameShot(first, other);
-    expect(performance.now() - start).toBeLessThan(1500);
+    expect(performance.now() - start).toBeLessThan(500);
   });
 });

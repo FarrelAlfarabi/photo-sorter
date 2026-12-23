@@ -7,12 +7,18 @@ const REACH = 4;
 const ZOOMS = [1, 0.95, 1.05];
 /** Once lined up, the whole picture must match at least this well. */
 const SAME = 0.88;
+/** Below this without zoom, zooming does not help any more. */
+const HOPELESS = 0.6;
 /** No part of the picture may differ by more than this share of its contrast. Someone who walked in or moved scores about 0.8 or more. */
 const CHANGED = 0.7;
 /** Size of the parts, how far apart they start, and how much each may move by itself, because close things shift more. */
 const PART = 8;
 const STEP = 4;
 const WIGGLE = 2;
+/** All small moves, no move first since that is nearly always enough. */
+const WIGGLES = Array.from({ length: (2 * WIGGLE + 1) ** 2 }, (_, i) => [(i % (2 * WIGGLE + 1)) - WIGGLE, Math.floor(i / (2 * WIGGLE + 1)) - WIGGLE] as const).sort(
+  ([ax, ay], [bx, by]) => ax * ax + ay * ay - (bx * bx + by * by),
+);
 /** Below this contrast a picture is nearly plain, so its noise must not count as a change. */
 const PLAIN = 12;
 
@@ -20,21 +26,16 @@ type Grey = ArrayLike<number>;
 interface Fit { match: number; zoomed: Grey; dx: number; dy: number }
 
 /** Two shots of one moment, where nothing worth keeping changed. Allows a small move of the hand and another brightness. */
-export function isSameShot(a: Uint8Array, b: Uint8Array): boolean {
-  const { match, change } = compareShots(a, b);
-  return match >= SAME && change <= CHANGED;
+export const isSameShot = (a: Uint8Array, b: Uint8Array): boolean => matches(a, b) && matches(b, a);
+
+/** Zooming one of them does not give quite the same answer as zooming the other, so both ways must agree. */
+function matches(a: Uint8Array, b: Uint8Array): boolean {
+  const fit = lineUp(a, b);
+  return fit !== null && fit.match >= SAME && !somethingChanged(a, fit);
 }
 
-/** `match`: how alike the pictures are once lined up, up to 1. `change`: the biggest change in any one part, 0 for none. */
-export function compareShots(a: Uint8Array, b: Uint8Array): { match: number; change: number } {
-  // The order must not matter, and zooming one of them does not give quite the same numbers as zooming the other.
-  const [one, two] = [lineUp(a, b), lineUp(b, a)];
-  const match = Math.min(one.match, two.match);
-  if (match < SAME) return { match, change: Infinity };
-  return { match, change: Math.max(biggestChange(a, one), biggestChange(b, two)) };
-}
-
-function lineUp(a: Uint8Array, b: Uint8Array): Fit {
+/** Null when the pictures are too different to go on. Most pairs stop there, which keeps a long scan quick. */
+function lineUp(a: Uint8Array, b: Uint8Array): Fit | null {
   const smallA = half(a, W, H);
   let best = { match: -Infinity, zoom: 1, dx: 0, dy: 0 };
   // A half size search first. Trying every place at full size takes 20 times longer.
@@ -46,6 +47,7 @@ function lineUp(a: Uint8Array, b: Uint8Array): Fit {
         if (match > best.match) best = { match, zoom, dx: dx * 2, dy: dy * 2 };
       }
     }
+    if (best.match < HOPELESS) return null;
   }
   const zoomed = zoomBy(b, best.zoom);
   let fit: Fit = { match: -Infinity, zoomed, dx: 0, dy: 0 };
@@ -78,31 +80,28 @@ function matchAt(a: Grey, b: Grey, w: number, h: number, edge: number, dx: numbe
   return (sab - (sa * sb) / n) / Math.sqrt(va * vb);
 }
 
-function biggestChange(a: Grey, { zoomed, dx, dy }: Fit): number {
+function somethingChanged(a: Grey, { zoomed, dx, dy }: Fit): boolean {
   const mine = light(a, 0, 0);
   const theirs = light(zoomed, dx, dy);
   const gain = theirs.contrast ? mine.contrast / theirs.contrast : 1;
-  let most = 0;
+  const allowed = CHANGED * PART * PART * Math.max(mine.contrast, PLAIN);
+  const partMatches = (x: number, y: number, bx: number, by: number) => {
+    if (bx < 0 || by < 0 || bx + PART > W || by + PART > H) return false;
+    let sum = 0;
+    for (let j = 0; j < PART; j++) {
+      for (let i = 0; i < PART; i++) {
+        sum += Math.abs(a[(y + j) * W + x + i] - mine.mean - (zoomed[(by + j) * W + bx + i] - theirs.mean) * gain);
+      }
+      if (sum > allowed) return false;
+    }
+    return true;
+  };
   for (let y = REACH; y + PART <= H - REACH; y += STEP) {
     for (let x = REACH; x + PART <= W - REACH; x += STEP) {
-      let least = Infinity;
-      for (let ey = -WIGGLE; ey <= WIGGLE; ey++) {
-        for (let ex = -WIGGLE; ex <= WIGGLE; ex++) {
-          const [bx, by] = [x + dx + ex, y + dy + ey];
-          if (bx < 0 || by < 0 || bx + PART > W || by + PART > H) continue;
-          let sum = 0;
-          for (let j = 0; j < PART; j++) {
-            for (let i = 0; i < PART; i++) {
-              sum += Math.abs(a[(y + j) * W + x + i] - mine.mean - (zoomed[(by + j) * W + bx + i] - theirs.mean) * gain);
-            }
-          }
-          least = Math.min(least, sum);
-        }
-      }
-      most = Math.max(most, least);
+      if (!WIGGLES.some(([ex, ey]) => partMatches(x, y, x + dx + ex, y + dy + ey))) return true;
     }
   }
-  return most / (PART * PART) / Math.max(mine.contrast, PLAIN);
+  return false;
 }
 
 /** Average grey and contrast of the area that is compared. */
