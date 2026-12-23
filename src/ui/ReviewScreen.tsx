@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { FlatList, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import type { CleanupPlan, CutReason } from "../core/cleanup";
-import { reviewRows, reviewSections, withoutKept, type Kept } from "../core/review";
+import { junkCounts, onlyReason } from "../core/junk";
+import { reviewRows, withoutKept, type Kept } from "../core/review";
 import { reviewSet } from "../core/viewer";
 import { Button } from "./Button";
 import { PhotoViewer } from "./PhotoViewer";
@@ -15,9 +16,12 @@ interface Props {
   kept: Kept;
   uris: Record<string, string>;
   onToggle(id: string): void;
+  onTickAll(reason: CutReason, tick: boolean): void;
   onBack(): void;
   /** Left out on phones without a trash. */
   onRemove?(): void;
+  /** Set when this is the junk of the whole gallery. Nothing is ticked in advance there. */
+  gallery?: { found: string; notes: string[]; onScanAgain(): void };
 }
 
 const COLUMNS = 3;
@@ -25,21 +29,26 @@ const COLUMNS = 3;
 export function ReviewScreen(p: Props) {
   /** The photo to look at in full, among the ones that belong with it. */
   const [open, setOpen] = useState<{ ids: string[]; at: number } | null>(null);
+  const [only, setOnly] = useState<CutReason | null>(null);
   const isCut = new Set(p.plan.cuts.map((c) => c.id));
   const look = (id: string, cutId = id) => {
     const ids = reviewSet(p.plan, cutId);
     setOpen({ ids, at: ids.indexOf(id) });
   };
   const count = withoutKept(p.plan, p.kept).cuts.length;
-  const ticked = (reason: CutReason) => {
-    const ids = reviewSections(p.plan).find((section) => section.reason === reason)?.ids ?? [];
-    return `${ids.filter((id) => !p.kept.has(id)).length} of ${ids.length} ticked`;
-  };
+  const counts = junkCounts(p.plan, p.kept);
+  // The last photo of a kind may just have gone to the trash.
+  const shown = counts.some((c) => c.reason === only) ? only : null;
+  const howTo = p.onRemove
+    ? `${p.gallery ? "Nothing is ticked yet. Tick what you want to remove, or View to see a photo large. T" : "Tap a photo to keep it, or View to see it large. T"}icked photos move to your phone's trash, where Android keeps them for about 30 days. Android will ask you to confirm too.`
+    : p.gallery
+      ? "This phone's Android has no trash, so the app does not remove photos here. You can look at them and remove them in your gallery."
+      : "Ticked photos are left out when you sort. Tap a photo to keep it, or View to see it large. This phone's Android has no trash, so the app does not remove photos here.";
   return (
     <View style={{ flex: 1 }}>
       <FlatList
         // Rows, not one big grid, so hundreds of photos do not all load at once.
-        data={reviewRows(p.plan, COLUMNS)}
+        data={reviewRows(onlyReason(p.plan, shown), COLUMNS)}
         extraData={p.kept}
         keyExtractor={(r) => r.cells[0].id}
         contentContainerStyle={styles.list}
@@ -48,17 +57,36 @@ export function ReviewScreen(p: Props) {
             <Pressable onPress={p.onBack} accessibilityRole="button">
               <Text style={s.back}>‹ Back</Text>
             </Pressable>
-            <Text style={s.title}>Suggested junk</Text>
-            <Text style={s.body}>
-              {p.onRemove
-                ? "Only ticked photos move to your phone's trash, where Android keeps them for about 30 days. Tap a photo to keep it, or View to see it large. Android will ask you to confirm too."
-                : "Ticked photos are left out when you sort. Tap a photo to keep it, or View to see it large. This phone's Android has no trash, so the app does not remove photos here."}
-            </Text>
+            <Text style={s.title}>{p.gallery ? "Junk in your gallery" : "Suggested junk"}</Text>
+            {p.gallery && <Text style={s.body}>{p.gallery.found}</Text>}
+            {p.gallery?.notes.map((note) => <Text key={note} style={s.small}>{note}</Text>)}
+            <Text style={s.body}>{counts.length ? howTo : "There is nothing on this list now."}</Text>
+            {counts.length > 1 && (
+              <View style={s.row}>
+                {[null, ...counts.map((c) => c.reason)].map((reason) => (
+                  <Pressable key={reason ?? "all"} style={[s.chip, shown === reason && s.chipOn]} onPress={() => setOnly(reason)} accessibilityRole="button" accessibilityState={{ selected: shown === reason }}>
+                    <Text style={shown === reason ? s.chipOnText : s.chipText}>
+                      {reason ? `${LABEL[reason]} (${counts.find((c) => c.reason === reason)!.count})` : "Show all"}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
+            {p.gallery && <Button label="Scan my gallery again" kind="ghost" onPress={p.gallery.onScanAgain} />}
           </View>
         }
-        renderItem={({ item: { reason, keptId, cells, title } }) => (
+        renderItem={({ item: { reason, keptId, cells, title } }) => {
+          const { count: total, ticked } = counts.find((c) => c.reason === reason)!;
+          return (
           <View style={{ gap: 6 }}>
-            {title && <Text style={[s.h3, { marginTop: 16 }]}>{`${LABEL[reason]} (${ticked(reason)})`}</Text>}
+            {title && (
+              <View style={[s.row, styles.head]}>
+                <Text style={s.h3}>{`${LABEL[reason]} (${ticked} of ${total} ticked)`}</Text>
+                <Pressable style={s.chip} onPress={() => p.onTickAll(reason, ticked < total)} accessibilityRole="button" accessibilityLabel={`${ticked < total ? "Tick" : "Untick"} all: ${LABEL[reason]}`}>
+                  <Text style={s.chipText}>{ticked < total ? "Tick all" : "Untick all"}</Text>
+                </Pressable>
+              </View>
+            )}
             {title && reason === "duplicate" && <Text style={s.small}>The first photo in each row stays. Tap View and swipe to compare them.</Text>}
             <View style={styles.row}>
               {keptId && (
@@ -88,11 +116,12 @@ export function ReviewScreen(p: Props) {
               })}
             </View>
           </View>
-        )}
+          );
+        }}
       />
       {open && (
         <PhotoViewer
-          title="Suggested junk"
+          title={p.gallery ? "Junk in your gallery" : "Suggested junk"}
           ids={open.ids}
           uris={p.uris}
           startAt={open.at}
@@ -118,6 +147,7 @@ export function ReviewScreen(p: Props) {
 const styles = StyleSheet.create({
   list: { padding: 16, paddingTop: 28, gap: 6 },
   row: { flexDirection: "row", gap: 6 },
+  head: { marginTop: 16, justifyContent: "space-between" },
   cell: { width: "31.5%", aspectRatio: 1 },
   photo: { flex: 1, borderRadius: 8, backgroundColor: colors.line },
   photoTicked: { opacity: 0.7 },

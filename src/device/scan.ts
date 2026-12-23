@@ -215,6 +215,11 @@ export const photosInTrash = (ids: string[]): Promise<number> => phoneModel!.cou
 /** Undo: puts moved photos back in their old folder and moves the copies the app made to the trash. Anything else in the album stays. */
 export const undoMade = (made: MadeAlbums) => undoAlbums(made, phoneModel!, (ids) => phoneModel!.trashOwn(ids));
 
+/** Gives taps and the screen a turn in the middle of long work. Not a timer: Android stops those while another app is on screen. */
+export async function letOthersRun(): Promise<void> {
+  await phoneModel?.battery();
+}
+
 export const openGallery = (): Promise<void> => phoneModel!.openGallery();
 
 export const canRemove = phoneModel !== null;

@@ -9,6 +9,8 @@ import { createCorrections } from "../phoneAi/learn";
 
 export const corrections = createCorrections(AsyncStorage);
 export const lastScan = createSavedScan(AsyncStorage);
+/** The junk of the whole gallery, apart from the last scan. */
+export const lastJunk = createSavedScan(AsyncStorage, "junk");
 
 const OWN_ALBUMS = "ownAlbums.v1";
 const KEPT = "kept.v1";

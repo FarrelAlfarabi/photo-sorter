@@ -45,6 +45,7 @@ interface Props {
   learned: number;
   onForget(): void;
   onPhoneAi(): void;
+  onFindJunk(): void;
 }
 
 export function HomeScreen(p: Props) {
@@ -109,6 +110,13 @@ export function HomeScreen(p: Props) {
         />
       )}
         </>
+      )}
+      {p.access !== "none" && (
+        <View style={s.card}>
+          <Text style={s.h2}>Find junk in all my photos</Text>
+          <Text style={s.body}>Screenshots, blurry photos and duplicates in your whole gallery. Nothing is ticked for you.</Text>
+          <Button label="Find junk" kind="ghost" onPress={p.onFindJunk} disabled={busy} />
+        </View>
       )}
       {p.made && (
         <View style={s.card}>

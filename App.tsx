@@ -3,21 +3,24 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AppState, BackHandler, View } from "react-native";
 import { runJob } from "./src/app/job";
 import { mayRead } from "./src/app/mayRead";
-import { withoutPhotos } from "./src/app/savedScan";
+import { withoutPhotos, type SavedScan } from "./src/app/savedScan";
 import { madeCount, type MadeAlbums } from "./src/app/madeAlbums";
-import { buildCleanupPlan, type CleanupPlan } from "./src/core/cleanup";
+import { planInSteps } from "./src/app/planInSteps";
+import type { CleanupPlan, CutReason } from "./src/core/cleanup";
 import { isReady, lastDays, type Choice, type Day, type Days, type Found } from "./src/core/choice";
+import { junkFound, junkOnly, nothingTicked, tickAll } from "./src/core/junk";
 import { toggleKept, withoutKept, type Kept } from "./src/core/review";
 import { photoSets, type PhotoSet } from "./src/core/days";
 import { momentCards, saveMoment, type SavedMoment, type Shot } from "./src/core/moments";
 import type { PhotoMeta } from "./src/core/types";
 import { askNotifications, jobPhone } from "./src/device/jobPhone";
 import { phoneModel } from "./src/device/phoneModel";
-import { corrections, lastScan, loadFindMoments, loadKept, loadMade, loadMoments, loadScanSpeed, saveFindMoments, saveKept, saveMade, saveMoments, saveScanSpeed } from "./src/device/storage";
-import { askAccess, canRemove, countChosen, daysAway, libraryShots, photoAccess, photosInTrash, photosStillThere, removePhotos, scanLibrary, selectMorePhotos, type Access, undoMade, type ScanResult } from "./src/device/scan";
+import { corrections, lastJunk, lastScan, loadFindMoments, loadKept, loadMade, loadMoments, loadScanSpeed, saveFindMoments, saveKept, saveMade, saveMoments, saveScanSpeed } from "./src/device/storage";
+import { askAccess, canRemove, countChosen, daysAway, letOthersRun, libraryShots, photoAccess, photosInTrash, photosStillThere, removePhotos, scanLibrary, selectMorePhotos, type Access, undoMade, type ScanResult } from "./src/device/scan";
 import { createPhoneSorter } from "./src/phoneAi/runSort";
 import { createSeenStore } from "./src/phoneAi/seen";
 import { HomeScreen } from "./src/ui/HomeScreen";
+import { JunkScreen } from "./src/ui/JunkScreen";
 import { MomentScreen } from "./src/ui/MomentScreen";
 import type { MomentCard } from "./src/ui/MomentsCard";
 import { PhoneAiScreen } from "./src/ui/PhoneAiScreen";
@@ -39,7 +42,11 @@ interface Scan {
   kept: Kept;
 }
 
-type Route = { name: "home" } | { name: "moment"; moment: MomentCard } | { name: "sort"; set: PhotoSet } | { name: "review"; from?: PhotoSet } | { name: "phone-ai" } | { name: "pick" };
+const ALL: Choice = { kind: "all" };
+/** What is saved: everything but the ticks. */
+const bare = <S extends SavedScan>({ choice, name, photos, uris, notes, plan }: S): SavedScan => ({ choice, name, photos, uris, notes, plan });
+
+type Route = { name: "home" } | { name: "junk" } | { name: "moment"; moment: MomentCard } | { name: "sort"; set: PhotoSet } | { name: "review"; from?: PhotoSet } | { name: "phone-ai" } | { name: "pick" };
 
 export default function App() {
   // One sorter for the whole app, so a photo is read once however often a trip is sorted.
@@ -48,6 +55,8 @@ export default function App() {
   const [route, setRoute] = useState<Route>({ name: "home" });
   const [progress, setProgress] = useState<string | null>(null);
   const [scan, setScan] = useState<Scan | null>(null);
+  /** Junk of the whole gallery. Only the suggested photos and the ones that stay are in it. Its name says what was found. */
+  const [junk, setJunk] = useState<Scan | null>(null);
   const [choice, setChoice] = useState<Choice>(() => ({ kind: "dates", ...lastDays(30, Date.now()) }));
   const [access, setAccess] = useState<Access>("none");
   const [found, setFound] = useState<Found | null>(null);
@@ -191,43 +200,89 @@ export default function App() {
     choose(next);
   }
 
-  async function runScan(choice: Choice, name?: string) {
+  /** Opens and compares the photos, with a notification around it. Null when it failed. */
+  async function scanAll(choice: Choice, title: string, doneText: (photos: number, junk: number) => string) {
     stop.current = false;
-    touched.current = true;
     setProgress("Starting...");
     try {
-      const start = performance.now();
       await askNotifications();
+      let cutShort = false;
       const job = {
-        title: "Scanning photos",
+        title,
         doneTitle: "Scan finished",
-        doneText: (r: ScanResult) => (stop.current ? null : `${r.photos.length} photos scanned. Open the app to sort them.`),
-        onProgress: (d: number, t: number) => setProgress(`Looking at photo ${d} of ${t}`),
+        doneText: (r: ScanResult & { plan: CleanupPlan }) => (cutShort ? null : doneText(r.photos.length, r.plan.cuts.length)),
       };
-      const { photos, analysis, uris, chosen, unchecked } = await runJob(jobPhone, job, (onProgress) =>
-        scanLibrary(choice, onProgress, () => stop.current),
-      );
-      if (photos.length >= 20) {
-        const ms = (performance.now() - start) / photos.length;
-        setMsPerPhoto(ms);
-        saveScanSpeed(ms);
-      }
+      const result = await runJob(jobPhone, job, async (onProgress) => {
+        const start = performance.now();
+        const found = await scanLibrary(
+          choice,
+          (d, t) => {
+            onProgress(d, t);
+            setProgress(`Looking at photo ${d} of ${t}`);
+          },
+          () => stop.current,
+        );
+        if (found.photos.length >= 20) {
+          const ms = (performance.now() - start) / found.photos.length;
+          setMsPerPhoto(ms);
+          saveScanSpeed(ms);
+        }
+        // Stop ends the reading. What was read is still compared, and a second Stop ends that too.
+        cutShort = stop.current;
+        stop.current = false;
+        const plan = await planInSteps(found.photos, found.analysis, {
+          now: () => performance.now(),
+          pause: letOthersRun,
+          onProgress: (d, t) => setProgress(`Comparing photo ${d} of ${t}`),
+          stopped: () => stop.current,
+        });
+        cutShort ||= stop.current;
+        return { ...found, plan };
+      });
+      const { photos, chosen, unchecked } = result;
       const notes = [
-        ...(!photos.length && !stop.current ? ["No photos found there."] : []),
-        ...(photos.length < chosen && stop.current ? [`Stopped. Only the newest ${photos.length} of ${chosen} photos were scanned.`] : []),
+        ...(!photos.length && !cutShort ? ["No photos found there."] : []),
+        ...(photos.length < chosen && cutShort ? [`Stopped. Only the newest ${photos.length} of ${chosen} photos were scanned.`] : []),
+        ...(photos.length === chosen && cutShort ? ["Stopped before all photos were compared, so some duplicates and blurry photos may be missing."] : []),
         ...(unchecked ? [`${unchecked} photos could not be checked for blur or duplicates.`] : []),
       ];
-      const kept = new Set(await loadKept());
-      const plan = buildCleanupPlan(photos, analysis);
-      setScan({ name, photos, uris, notes, plan, kept });
-      lastScan.save({ choice, name, photos, uris, notes, plan });
-      const { all } = photoSets(photos, tz, name);
-      if (all) setRoute((now) => (now.name === "home" || now.name === "moment" ? { name: "sort", set: all } : now));
+      return { ...result, notes };
     } catch (e) {
       Alert.alert("Could not scan", e instanceof Error ? e.message : String(e));
+      return null;
     } finally {
       setProgress(null);
     }
+  }
+
+  async function runScan(choice: Choice, name?: string) {
+    touched.current = true;
+    const result = await scanAll(choice, "Scanning photos", (n) => `${n} photos scanned. Open the app to sort them.`);
+    if (!result) return;
+    const { photos, uris, notes, plan } = result;
+    const kept = new Set(await loadKept());
+    setScan({ name, photos, uris, notes, plan, kept });
+    lastScan.save({ choice, name, photos, uris, notes, plan });
+    const { all } = photoSets(photos, tz, name);
+    if (all) setRoute((now) => (now.name === "home" || now.name === "moment" ? { name: "sort", set: all } : now));
+  }
+
+  async function openJunk() {
+    if (!junk) {
+      const old = await lastJunk.load(photosStillThere);
+      if (old) setJunk({ ...old, kept: nothingTicked(old.plan) });
+    }
+    setRoute({ name: "junk" });
+  }
+
+  async function findJunk() {
+    const result = await scanAll(ALL, "Looking for junk", (_, n) => `Found ${n} photo${n === 1 ? "" : "s"} that may be junk. Open the app to look at them.`);
+    if (!result?.photos.length) return; // Failed, or stopped at once: the earlier list stays.
+    const { photos, uris, notes, plan } = junkOnly(result);
+    const next = { choice: ALL, name: junkFound(plan, result.photos.length), photos, uris, notes, plan };
+    setJunk({ ...next, kept: nothingTicked(plan) });
+    lastJunk.save(next);
+    setRoute((now) => (now.name === "home" ? { name: "junk" } : now));
   }
 
   function toggle(id: string) {
@@ -237,18 +292,30 @@ export default function App() {
     saveKept(kept);
   }
 
+  function tickKind(reason: CutReason, tick: boolean) {
+    if (!scan) return;
+    const kept = tickAll(scan.plan, scan.kept, reason, tick);
+    setScan({ ...scan, kept });
+    saveKept(kept);
+  }
+
   function rememberMade(next: MadeAlbums | null) {
     setMade(next);
     saveMade(next);
   }
 
-  /** Moved photos have a new file address, also in the saved scan. */
-  function newUris(uris: Record<string, string>) {
-    if (!scan) return;
-    const next = { ...scan, uris: { ...scan.uris, ...uris } };
-    setScan(next);
-    const { name, photos, notes, plan } = next;
-    lastScan.save({ choice, name, photos, uris: next.uris, notes, plan });
+  /** Moved photos have a new file address, also in what is saved. */
+  async function newUris(uris: Record<string, string>) {
+    if (scan) {
+      const next = { ...scan, uris: { ...scan.uris, ...uris } };
+      setScan(next);
+      lastScan.save(bare({ ...next, choice }));
+    }
+    const old = junk ?? (await lastJunk.load(photosStillThere));
+    if (!old) return;
+    const next = { ...old, uris: { ...old.uris, ...Object.fromEntries(Object.entries(uris).filter(([id]) => id in old.uris)) } };
+    if (junk) setJunk((now) => now && { ...now, uris: next.uris });
+    lastJunk.save(bare({ ...next, choice: ALL }));
   }
 
   /** Puts moved photos back and moves the copies to the trash. Gives back what is not undone, null when all is. */
@@ -276,25 +343,33 @@ export default function App() {
     );
   }
 
-  async function removeJunk() {
-    if (!scan) return;
+  /** From the last scan, or from the junk of the whole gallery. Gone photos then leave both. */
+  async function removeJunk(from: Scan, inGallery: boolean) {
     try {
       // Photos may have been deleted in the gallery since the scan. A duplicate stays when the photo to keep is gone.
-      const there = await photosStillThere(scan.photos);
-      const now = withoutPhotos({ ...scan, choice }, new Set(scan.photos.flatMap((p) => (there.has(p.id) ? [] : [p.id]))));
+      const there = await photosStillThere(from.photos);
+      const missing = new Set(from.photos.flatMap((p) => (there.has(p.id) ? [] : [p.id])));
+      const now = withoutPhotos({ ...from, choice: ALL }, missing);
       const ids = new Set(withoutKept(now.plan, now.kept).cuts.map((c) => c.id));
       const gone = new Set(await removePhotos(now.photos.filter((p) => ids.has(p.id))));
       if (!gone.size) {
         Alert.alert("Nothing was removed", "Your photos are all still in your gallery.");
         return;
       }
-      const left = withoutPhotos(now, gone);
-      setChoice(left.choice);
-      setScan(left);
-      const { name, photos, uris, notes, plan } = left;
-      if (photos.length) lastScan.save({ choice: left.choice, name, photos, uris, notes, plan });
-      else lastScan.clear();
-      goBack();
+      const away = new Set([...missing, ...gone]);
+      if (scan) {
+        const left = withoutPhotos({ ...scan, choice }, away);
+        setChoice(left.choice);
+        setScan(left);
+        if (left.photos.length) lastScan.save(bare(left));
+        else lastScan.clear();
+      }
+      if (junk) {
+        const left = withoutPhotos({ ...junk, choice: ALL }, away);
+        setJunk(left);
+        lastJunk.save(bare(left));
+      }
+      if (!inGallery) goBack();
       Alert.alert(
         "Moved to the trash",
         `${gone.size < ids.size ? `Android moved only ${gone.size} of ${ids.size} photos. The others are still in your gallery. ` : ""}${await photosInTrash([...gone])} photo${gone.size === 1 ? " is" : "s are"} in Android's trash now. They stay there for about 30 days. Look for the trash in your gallery app or in the Files app. If your gallery still shows them, close it and open it again. The space comes back after that. The rest of your scan is still here.`,
@@ -350,10 +425,26 @@ export default function App() {
         kept={scan.kept}
         uris={scan.uris}
         onToggle={toggle}
+        onTickAll={tickKind}
         onBack={goBack}
-        onRemove={canRemove ? removeJunk : undefined}
+        onRemove={canRemove ? () => removeJunk(scan, false) : undefined}
       />
     );
+  } else if (route.name === "junk" && junk && progress === null) {
+    screen = (
+      <ReviewScreen
+        plan={junk.plan}
+        kept={junk.kept}
+        uris={junk.uris}
+        onToggle={(id) => setJunk({ ...junk, kept: toggleKept(junk.kept, id) })}
+        onTickAll={(reason, tick) => setJunk({ ...junk, kept: tickAll(junk.plan, junk.kept, reason, tick) })}
+        onBack={goBack}
+        onRemove={canRemove ? () => removeJunk(junk, true) : undefined}
+        gallery={{ found: junk.name ?? "", notes: junk.notes, onScanAgain: findJunk }}
+      />
+    );
+  } else if (route.name === "junk") {
+    screen = <JunkScreen msPerPhoto={msPerPhoto} progress={progress} someOnly={access === "some"} onScan={findJunk} onStop={() => { stop.current = true; }} onBack={goBack} />;
   } else if (route.name === "phone-ai") {
     screen = (
       <PhoneAiScreen photos={scan?.photos ?? []} cleanup={plan ?? NO_JUNK} uris={scan?.uris ?? {}} onBack={() => setRoute({ name: "home" })} onScan={async () => { setRoute({ name: "home" }); if (await allowed()) runScan(choice); }} />
@@ -403,6 +494,7 @@ export default function App() {
         learned={learned}
         onForget={forget}
         onPhoneAi={() => setRoute({ name: "phone-ai" })}
+        onFindJunk={openJunk}
       />
     );
   }
