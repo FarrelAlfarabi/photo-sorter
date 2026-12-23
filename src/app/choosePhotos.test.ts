@@ -55,6 +55,11 @@ describe("photosFor", () => {
     expect(await run(all, { kind: "picked", ids: ["early", "gone", "new"] })).toEqual(["new", "early"]);
   });
 
+  it("all: gives every photo on the phone once, undated ones too, without copies the app made", async () => {
+    const ids = await run([...all, p("copy", at(2), { albumId: "mine" })], { kind: "all" }, ["mine"]);
+    expect([...ids].sort()).toEqual(all.map((x) => x.id).sort());
+  });
+
   it("an unfinished choice gives nothing, never the whole library", async () => {
     for (const choice of [{ kind: "albums", ids: [] }, { kind: "picked", ids: [] }] as Choice[]) {
       expect(await run(all, choice)).toEqual([]);

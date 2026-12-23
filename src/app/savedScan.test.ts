@@ -92,6 +92,18 @@ describe("the last scan", () => {
   });
 });
 
+describe("two saved scans", () => {
+  it("do not touch each other, so finding junk never costs the user the last scan", async () => {
+    const store = disk();
+    const [last, junk] = [createSavedScan(store), createSavedScan(store, "junk")];
+    await last.save(scan);
+    await junk.save({ ...scan, name: "junk" });
+    expect((await last.load(all))?.name).toBeUndefined();
+    await last.clear();
+    expect((await junk.load(all))?.name).toBe("junk");
+  });
+});
+
 describe("withoutPhotos", () => {
   it("keeps the scan after photos went to the trash, minus those photos", () => {
     const left = withoutPhotos(scan, new Set(["b"]));

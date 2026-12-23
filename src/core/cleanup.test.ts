@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCleanupPlan } from "./cleanup";
+import { buildCleanupPlan, cleanupSteps } from "./cleanup";
 import type { PhotoAnalysis, PhotoMeta } from "./types";
 
 const meta = (id: string, extra: Partial<PhotoMeta> = {}): PhotoMeta => ({
@@ -35,6 +35,53 @@ describe("buildCleanupPlan", () => {
     const start = performance.now();
     buildCleanupPlan(photos, analysis);
     expect(performance.now() - start).toBeLessThan(1500);
+  });
+
+  it("stays quick for a whole gallery", () => {
+    const photos = Array.from({ length: 20_000 }, (_, i) => meta(`p${i}`, { takenAt: i * 60_000 }));
+    const hash = (i: number) => ((BigInt(i + 1) * 0x9e3779b97f4a7c15n) & 0xffffffffffffffffn).toString(16).padStart(16, "0");
+    const analysis = Object.fromEntries(photos.map((p, i) => [p.id, an(hash(i))]));
+    const start = performance.now();
+    buildCleanupPlan(photos, analysis);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it("finds a copy wherever the few different bits are", () => {
+    const base = 0x123456789abcdef0n;
+    const places = [[0n, 1n, 2n], [0n, 16n, 32n], [15n, 31n, 63n], [16n, 47n, 48n], [61n, 62n, 63n]];
+    for (const bits of places) {
+      const near = bits.reduce((h, b) => h ^ (1n << b), base).toString(16).padStart(16, "0");
+      const plan = buildCleanupPlan([meta("a"), meta("b", { takenAt: 1e9 })], { a: an(base.toString(16).padStart(16, "0")), b: an(near) });
+      expect(plan.cuts, bits.join()).toHaveLength(1);
+    }
+  });
+
+  it("compares shots up to 10 seconds apart, not later", () => {
+    const loose = "00000000000000ff";
+    const cuts = (gap: number) => buildCleanupPlan([meta("a"), meta("b", { takenAt: gap })], { a: an(A), b: an(loose) }).cuts.length;
+    expect([cuts(10_000), cuts(-10_000), cuts(10_001)]).toEqual([1, 1, 0]);
+  });
+
+  describe("step by step, so the app does not freeze", () => {
+    const photos = [meta("a"), meta("b", { takenAt: 1 }), meta("c", { takenAt: 1e9 }), meta("shot", { filename: "Screenshot_1.png" })];
+    const analysis = { a: an(A, 600), b: an(A_NEAR), c: an(FAR, 5) };
+
+    it("counts up and ends with the same plan", () => {
+      const steps = cleanupSteps(photos, analysis);
+      const seen: number[] = [];
+      let step = steps.next();
+      for (; !step.done; step = steps.next()) seen.push(step.value);
+      expect(seen).toEqual([1, 2, 3]);
+      expect(step.value).toEqual(buildCleanupPlan(photos, analysis));
+    });
+
+    it("gives what it has when it is told to stop", () => {
+      const steps = cleanupSteps(photos, analysis);
+      steps.next();
+      const end = steps.next(true);
+      expect(end.done).toBe(true);
+      expect((end.value as { cuts: { id: string }[] }).cuts.map((c) => c.id)).toEqual(["b", "shot"]);
+    });
   });
 
   it("does not call two receipts duplicates because they are both white with lines", () => {
