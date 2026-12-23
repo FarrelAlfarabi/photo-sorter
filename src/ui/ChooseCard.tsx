@@ -23,7 +23,7 @@ interface Props {
 export function ChooseCard({ choice, onChoice, onPick, disabled }: Props) {
   return (
     <View style={[s.card, disabled && s.buttonDisabled]} pointerEvents={disabled ? "none" : "auto"}>
-      <Text style={s.h3}>Which photos?</Text>
+      <Text style={s.h2}>Or choose photos yourself</Text>
       <View style={s.row}>
         {KINDS.map(({ label, start }) => {
           const on = start().kind === choice.kind;
@@ -41,7 +41,7 @@ export function ChooseCard({ choice, onChoice, onPick, disabled }: Props) {
         })}
       </View>
       {choice.kind !== "dates" && <Text style={s.body}>{chosenText(choice)}</Text>}
-      {choice.kind === "dates" && <Dates days={choice} onDays={(days) => onChoice({ kind: "dates", ...days })} />}
+      {choice.kind === "dates" && <Dates days={choice} onDays={(days) => onChoice({ kind: "dates", ...days })} presets={PRESETS} />}
       {choice.kind === "albums" && <Albums ids={choice.ids} onIds={(ids) => onChoice({ kind: "albums", ids })} />}
       {choice.kind === "picked" && <Button label={choice.ids.length ? "Change picked photos" : "Pick photos"} kind="ghost" onPress={onPick} />}
       <Text style={s.small}>Photos you do not choose are not scanned, sorted or suggested for removal.</Text>
@@ -51,7 +51,7 @@ export function ChooseCard({ choice, onChoice, onPick, disabled }: Props) {
 
 const dayText = (day: string) => day.split("-").reverse().join("/");
 
-function Dates({ days, onDays }: { days: Days; onDays(days: Days): void }) {
+export function Dates({ days, onDays, presets = [] }: { days: Days; onDays(days: Days): void; presets?: typeof PRESETS }) {
   const [open, setOpen] = useState<keyof Days | null>(null);
   const field = (label: string, end: keyof Days) => (
     <Pressable
@@ -81,7 +81,7 @@ function Dates({ days, onDays }: { days: Days; onDays(days: Days): void }) {
         />
       )}
       <View style={s.row}>
-        {PRESETS.map(([label, n]) => {
+        {presets.map(([label, n]) => {
           const preset = lastDays(n, Date.now());
           const on = preset.from === days.from && preset.to === days.to;
           return (

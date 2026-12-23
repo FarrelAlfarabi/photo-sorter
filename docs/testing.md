@@ -5,7 +5,7 @@ Source: the Trip Cleanup Edge and Test Plan page (https://claude.ai/artifact/3io
 ## Automated (TDD, run on every change)
 `npm test` runs all unit tests. Rule: write the failing test first, then the code.
 - choice: days, calendar, count and rough time, which photos are read
-- trips: usual places, away from home, screenshots never count, months, days and time zones
+- moments: busy periods from dates only, heavy and light photographers, names and hidden periods, place and time zone as an extra clue
 - analysis: fingerprint, sharpness, shrinking
 - screenshots, cleanup plan (never cuts the best shot of a burst; one cut per photo)
 - score: wrong-cut rate and catch rate against the gates below

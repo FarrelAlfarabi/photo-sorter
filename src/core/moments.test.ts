@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cluePhotos, findMoments, momentCards, momentTitle, photosIn, saveMoment, type Shot } from "./moments";
+import { cluePhotos, findMoments, momentCards, momentTitle, photosIn, saveMoment, spread, type Shot } from "./moments";
 
 const day = (n: number) => new Date(Date.UTC(2026, 0, 1 + n)).toISOString().slice(0, 10);
 let id = 0;
@@ -106,6 +106,16 @@ describe("what the user said about a moment", () => {
     const other = { from: day(20), to: day(21), name: "Party" };
     const b = { from: day(1), to: day(5), name: "Hong Kong" };
     expect(saveMoment([a, other], b)).toEqual([other, b]);
+  });
+});
+
+describe("spread", () => {
+  it("picks photos from the whole period", () => {
+    const photos = shots(1, 10);
+    expect(spread(photos, 4)).toEqual([photos[0], photos[3], photos[6], photos[9]]);
+    expect(spread(photos.slice(0, 2), 4)).toEqual(photos.slice(0, 2));
+    expect(spread(photos, 1)).toEqual([photos[0]]);
+    expect(spread([], 4)).toEqual([]);
   });
 });
 

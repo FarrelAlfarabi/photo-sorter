@@ -1,6 +1,6 @@
 # Photo Sorter
 
-Free Android app (Expo / React Native). Scan your camera roll, get trips and clean up suggestions (blurry, screenshots, duplicates), then sort any trip by a plain request like "food, beach, people" and turn the groups into albums. Everything runs on the phone. The app has no internet permission. See `docs/design.md`.
+Free Android app (Expo / React Native). It shows busy periods in your camera roll, like a trip or a wedding. Name one, get clean up suggestions (blurry, screenshots, duplicates), then sort it by a plain request like "food, beach, people" and turn the groups into albums. Everything runs on the phone. The app has no internet permission. See `docs/design.md`.
 
 ## Run
 

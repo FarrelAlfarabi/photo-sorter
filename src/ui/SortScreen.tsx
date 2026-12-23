@@ -28,11 +28,12 @@ interface Props {
   /** The albums made last, also from another screen. */
   onMade(made: MadeAlbums): void;
   onUndo(made: MadeAlbums): Promise<boolean>;
-  /** Only for a trip: moves its photos back to everyday. */
-  onNotTrip?(): void;
+  /** What the scan did not do, in plain words. */
+  notes: string[];
+  onReview(): void;
 }
 
-export function TripScreen(p: Props) {
+export function SortScreen(p: Props) {
   const junk = new Set(p.cleanup.cuts.map((c) => c.id));
   const good = p.photos.filter((x) => !junk.has(x.id));
   const left = p.photos.length - good.length;
@@ -120,7 +121,10 @@ export function TripScreen(p: Props) {
       </Pressable>
       <Text style={s.title}>{p.title}</Text>
       <Text style={s.small}>{`${good.length} photo${good.length === 1 ? "" : "s"}${left ? `. ${left} suggested as junk, left out.` : ""}`}</Text>
-      {p.onNotTrip && <Button label="This is not a trip" kind="ghost" onPress={p.onNotTrip} disabled={working !== null} />}
+      {p.notes.map((note) => (
+        <Text key={note} style={s.small}>{note}</Text>
+      ))}
+      {left > 0 && !result && <Button label="Review suggested junk" kind="ghost" onPress={p.onReview} disabled={working !== null} />}
       {!result && <PhotoStrip ids={good.map((x) => x.id)} uris={p.uris} max={18} size={56} />}
 
       <View style={s.card}>

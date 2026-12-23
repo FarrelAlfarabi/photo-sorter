@@ -1,31 +1,35 @@
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, BackHandler, View } from "react-native";
+import { Alert, AppState, BackHandler, View } from "react-native";
 import { runJob } from "./src/app/job";
 import { withoutPhotos } from "./src/app/savedScan";
 import type { MadeAlbums } from "./src/app/madeAlbums";
 import { buildCleanupPlan, type CleanupPlan } from "./src/core/cleanup";
-import { isReady, lastDays, type Choice, type Found } from "./src/core/choice";
+import { isReady, lastDays, type Choice, type Day, type Days, type Found } from "./src/core/choice";
 import { toggleKept, withoutKept, type Kept } from "./src/core/review";
-import { photoSets, type PhotoSet } from "./src/core/trips";
+import { photoSets, type PhotoSet } from "./src/core/days";
+import { momentCards, saveMoment, type SavedMoment, type Shot } from "./src/core/moments";
 import type { PhotoMeta } from "./src/core/types";
 import { askNotifications, jobPhone } from "./src/device/jobPhone";
 import { phoneModel } from "./src/device/phoneModel";
-import { corrections, lastScan, loadKept, loadMade, loadNotTrips, loadScanSpeed, saveKept, saveMade, saveNotTrips, saveScanSpeed, type TimeSpan } from "./src/device/storage";
-import { askAccess, canRemove, countChosen, otherDays, photoAccess, photosInTrash, photosStillThere, removeCopies, removePhotos, scanLibrary, selectMorePhotos, type Access, type ScanResult } from "./src/device/scan";
+import { corrections, lastScan, loadKept, loadMade, loadMoments, loadScanSpeed, saveKept, saveMade, saveMoments, saveScanSpeed } from "./src/device/storage";
+import { askAccess, canRemove, countChosen, daysAway, libraryShots, photoAccess, photosInTrash, photosStillThere, removeCopies, removePhotos, scanLibrary, selectMorePhotos, type Access, type ScanResult } from "./src/device/scan";
 import { createPhoneSorter } from "./src/phoneAi/runSort";
 import { HomeScreen } from "./src/ui/HomeScreen";
+import { MomentScreen } from "./src/ui/MomentScreen";
+import type { MomentCard } from "./src/ui/MomentsCard";
 import { PhoneAiScreen } from "./src/ui/PhoneAiScreen";
 import { PickScreen } from "./src/ui/PickScreen";
 import { ReviewScreen } from "./src/ui/ReviewScreen";
-import { TripScreen } from "./src/ui/TripScreen";
+import { SortScreen } from "./src/ui/SortScreen";
 import { s } from "./src/ui/theme";
 
 const NO_JUNK: CleanupPlan = { mode: "suggest-only", cuts: [], bursts: [] };
 
 interface Scan {
   photos: PhotoMeta[];
-  others: PhotoMeta[];
+  /** What the user called these photos. */
+  name?: string;
   uris: Record<string, string>;
   notes: string[];
   /** All suggestions, also the ones the user unticked. */
@@ -33,7 +37,7 @@ interface Scan {
   kept: Kept;
 }
 
-type Route = { name: "home" } | { name: "sort"; set: PhotoSet; isTrip: boolean } | { name: "review" } | { name: "phone-ai" } | { name: "pick" };
+type Route = { name: "home" } | { name: "moment"; moment: MomentCard } | { name: "sort"; set: PhotoSet } | { name: "review"; from?: PhotoSet } | { name: "phone-ai" } | { name: "pick" };
 
 export default function App() {
   // One sorter for the whole app, so a photo is read once however often a trip is sorted.
@@ -46,7 +50,10 @@ export default function App() {
   const [access, setAccess] = useState<Access>("none");
   const [found, setFound] = useState<Found | null>(null);
   const [msPerPhoto, setMsPerPhoto] = useState(0);
-  const [notTrips, setNotTrips] = useState<TimeSpan[]>([]);
+  /** The dates of all photos on the phone. Null until they are read. */
+  const [shots, setShots] = useState<Shot[] | null>(null);
+  const [away, setAway] = useState<ReadonlyMap<Day, boolean>>(new Map());
+  const [saidAbout, setSaidAbout] = useState<SavedMoment[]>([]);
   const [made, setMade] = useState<MadeAlbums | null>(null);
   const stop = useRef(false);
   /** The user started something, so the last scan must not come back over it. */
@@ -62,11 +69,14 @@ export default function App() {
     setLearned(0);
   }
 
-  // Android back button returns to the home screen instead of closing the app.
+  /** One screen back: from the review to the photos it was opened for, otherwise home. */
+  const goBack = () => setRoute((now) => (now.name === "review" && now.from ? { name: "sort", set: now.from } : { name: "home" }));
+
+  // Android back button does the same instead of closing the app.
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (route.name === "home") return false;
-      setRoute({ name: "home" });
+      goBack();
       return true;
     });
     return () => sub.remove();
@@ -79,8 +89,32 @@ export default function App() {
     });
     loadMade().then(setMade);
     loadScanSpeed().then(setMsPerPhoto);
-    loadNotTrips().then(setNotTrips);
+    loadMoments().then(setSaidAbout);
   }, []);
+
+  // The photo list may have changed while the user was in another app.
+  useEffect(() => {
+    if (access === "none") return;
+    let old = false;
+    let first = true;
+    const read = async () => {
+      const now = await libraryShots().catch(() => []);
+      if (old) return;
+      setShots(now);
+      // Places take longer, so the cards are shown first. Once is enough: the usual area does not move.
+      if (!first) return;
+      first = false;
+      const known = await daysAway(now).catch(() => new Map<Day, boolean>());
+      if (!old) setAway(known);
+    };
+    read();
+    const sub = AppState.addEventListener("change", (state) => state === "active" && read());
+    return () => {
+      old = true;
+      sub.remove();
+    };
+  }, [access]);
+  const moments = useMemo(() => shots && momentCards(shots, away, saidAbout), [shots, away, saidAbout]);
 
   // Count again when the choice changes. Before the first permission there is nothing to count yet.
   useEffect(() => {
@@ -92,14 +126,19 @@ export default function App() {
     };
   }, [choice, scan, access]);
 
-  const sets = useMemo(() => scan && photoSets(scan.photos, notTrips, tz, scan.others), [scan?.photos, scan?.others, notTrips, tz]);
+  const sets = useMemo(() => scan && photoSets(scan.photos, tz, scan.name), [scan?.photos, scan?.name, tz]);
   const plan = useMemo(() => scan && withoutKept(scan.plan, scan.kept), [scan]);
 
-  function rejectTrip({ start, end }: PhotoSet) {
-    const next = [...notTrips, { start, end }];
-    setNotTrips(next);
-    saveNotTrips(next);
-    setRoute({ name: "home" });
+  function sayAbout(next: SavedMoment[]) {
+    setSaidAbout(next);
+    saveMoments(next);
+  }
+
+  function startMoment({ from, to }: Days, name: string) {
+    sayAbout(saveMoment(saidAbout, { from, to, ...(name && { name }) }));
+    const next: Choice = { kind: "dates", from, to };
+    choose(next);
+    runScan(next, name);
   }
 
   /** Brings back the last scan, for when Android closed the app in the background. */
@@ -107,10 +146,9 @@ export default function App() {
     const old = await lastScan.load(photosStillThere);
     if (!old || touched.current) return;
     const kept = new Set(await loadKept());
-    const others = await otherDays(old.photos);
     if (touched.current) return;
     setChoice(old.choice);
-    setScan({ ...old, others, kept });
+    setScan({ ...old, kept });
   }
 
   /** An old scan may hold photos that are not in the new choice, so it goes. */
@@ -138,12 +176,7 @@ export default function App() {
     choose(next);
   }
 
-  async function runScan() {
-    // The first press only asks for access, so the count is on screen before a scan starts.
-    if (access === "none") {
-      await allowed();
-      return;
-    }
+  async function runScan(choice: Choice, name?: string) {
     stop.current = false;
     touched.current = true;
     setProgress("Starting...");
@@ -156,7 +189,7 @@ export default function App() {
         doneText: (r: ScanResult) => (stop.current ? null : `${r.photos.length} photos scanned. Open the app to sort them.`),
         onProgress: (d: number, t: number) => setProgress(`Looking at photo ${d} of ${t}`),
       };
-      const { photos, others, analysis, uris, chosen, unchecked } = await runJob(jobPhone, job, (onProgress) =>
+      const { photos, analysis, uris, chosen, unchecked } = await runJob(jobPhone, job, (onProgress) =>
         scanLibrary(choice, onProgress, () => stop.current),
       );
       if (photos.length >= 20) {
@@ -171,8 +204,10 @@ export default function App() {
       ];
       const kept = new Set(await loadKept());
       const plan = buildCleanupPlan(photos, analysis);
-      setScan({ photos, others, uris, notes, plan, kept });
-      lastScan.save({ choice, photos, uris, notes, plan });
+      setScan({ name, photos, uris, notes, plan, kept });
+      lastScan.save({ choice, name, photos, uris, notes, plan });
+      const { all } = photoSets(photos, tz, name);
+      if (all) setRoute((now) => (now.name === "home" || now.name === "moment" ? { name: "sort", set: all } : now));
     } catch (e) {
       Alert.alert("Could not scan", e instanceof Error ? e.message : String(e));
     } finally {
@@ -225,10 +260,10 @@ export default function App() {
       const left = withoutPhotos(now, gone);
       setChoice(left.choice);
       setScan(left);
-      const { photos, uris, notes, plan } = left;
-      if (photos.length) lastScan.save({ choice: left.choice, photos, uris, notes, plan });
+      const { name, photos, uris, notes, plan } = left;
+      if (photos.length) lastScan.save({ choice: left.choice, name, photos, uris, notes, plan });
       else lastScan.clear();
-      setRoute({ name: "home" });
+      goBack();
       Alert.alert(
         "Moved to the trash",
         `${gone.size < ids.size ? `Android moved only ${gone.size} of ${ids.size} photos. The others are still in your gallery. ` : ""}${await photosInTrash([...gone])} photo${gone.size === 1 ? " is" : "s are"} in Android's trash now. They stay there for about 30 days. Look for the trash in your gallery app or in the Files app. If your gallery still shows them, close it and open it again. The space comes back after that. The rest of your scan is still here.`,
@@ -240,10 +275,10 @@ export default function App() {
 
   let screen: React.ReactNode;
   if (route.name === "sort" && scan && plan) {
-    const { set, isTrip } = route;
+    const { set } = route;
     const ids = new Set(set.photoIds);
     screen = (
-      <TripScreen
+      <SortScreen
         title={set.title}
         photos={scan.photos.filter((p) => ids.has(p.id))}
         cleanup={plan}
@@ -253,7 +288,27 @@ export default function App() {
         onBack={() => setRoute({ name: "home" })}
         onMade={rememberMade}
         onUndo={undoAlbums}
-        onNotTrip={isTrip ? () => rejectTrip(set) : undefined}
+        notes={scan.notes}
+        onReview={() => setRoute({ name: "review", from: set })}
+      />
+    );
+  } else if (route.name === "moment" && shots) {
+    const { moment } = route;
+    screen = (
+      <MomentScreen
+        moment={moment}
+        shots={shots}
+        msPerPhoto={msPerPhoto}
+        progress={progress}
+        onStart={startMoment}
+        onStop={() => {
+          stop.current = true;
+        }}
+        onHide={() => {
+          sayAbout(saveMoment(saidAbout, { from: moment.from, to: moment.to, hidden: true }));
+          setRoute({ name: "home" });
+        }}
+        onBack={() => setRoute({ name: "home" })}
       />
     );
   } else if (route.name === "review" && scan) {
@@ -263,13 +318,13 @@ export default function App() {
         kept={scan.kept}
         uris={scan.uris}
         onToggle={toggle}
-        onBack={() => setRoute({ name: "home" })}
+        onBack={goBack}
         onRemove={canRemove ? removeJunk : undefined}
       />
     );
   } else if (route.name === "phone-ai") {
     screen = (
-      <PhoneAiScreen photos={scan?.photos ?? []} cleanup={plan ?? NO_JUNK} uris={scan?.uris ?? {}} onBack={() => setRoute({ name: "home" })} onScan={() => { setRoute({ name: "home" }); runScan(); }} />
+      <PhoneAiScreen photos={scan?.photos ?? []} cleanup={plan ?? NO_JUNK} uris={scan?.uris ?? {}} onBack={() => setRoute({ name: "home" })} onScan={async () => { setRoute({ name: "home" }); if (await allowed()) runScan(choice); }} />
     );
   } else if (route.name === "pick") {
     screen = (
@@ -285,6 +340,11 @@ export default function App() {
   } else {
     screen = (
       <HomeScreen
+        moments={moments}
+        hiddenMoments={saidAbout.filter((m) => m.hidden).length}
+        onMoment={(moment) => setRoute({ name: "moment", moment })}
+        onShowHidden={() => sayAbout(saidAbout.filter((m) => !m.hidden))}
+        onAllow={allowed}
         choice={choice}
         onChoice={changeKind}
         onPick={async () => {
@@ -295,14 +355,14 @@ export default function App() {
         access={access}
         onSelectMore={selectMore}
         progress={progress}
-        onScan={runScan}
+        onScan={() => runScan(choice)}
         onStop={() => {
           stop.current = true;
         }}
         notes={scan?.notes ?? []}
         sets={sets}
         plan={plan}
-        onOpen={(set, isTrip) => setRoute({ name: "sort", set, isTrip })}
+        onOpen={(set) => setRoute({ name: "sort", set })}
         onReviewJunk={() => setRoute({ name: "review" })}
         made={made}
         onUndoAlbums={undoAlbums}

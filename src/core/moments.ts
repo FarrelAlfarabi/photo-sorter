@@ -96,17 +96,23 @@ export function findMoments(photos: Shot[], away: ReadonlyMap<Day, boolean> = ne
 
 function describe({ from, to }: Days, photos: Shot[], away: ReadonlyMap<Day, boolean>): Moment {
   const inside = photosIn(photos, { from, to });
-  const camera = inside.filter(fromCamera).sort((a, b) => a.takenAt - b.takenAt);
-  const pick = camera.length ? camera : inside;
-  const step = Math.max(1, (pick.length - 1) / (PREVIEWS - 1));
   const known = [...away].filter(([day]) => day >= from && day <= to);
   return {
     from,
     to,
     count: inside.length,
     away: known.length > 0 && known.filter(([, x]) => x).length * 2 > known.length,
-    previews: Array.from({ length: Math.min(PREVIEWS, pick.length) }, (_, i) => pick[Math.round(i * step)]),
+    previews: spread(inside, PREVIEWS),
   };
+}
+
+/** At most `max` photos from the whole period, in order. Camera photos only, when there are any. */
+export function spread(photos: Shot[], max: number): Shot[] {
+  const camera = photos.filter(fromCamera);
+  const pick = (camera.length ? camera : [...photos]).sort((a, b) => a.takenAt - b.takenAt);
+  const count = Math.min(max, pick.length);
+  const step = count > 1 ? (pick.length - 1) / (count - 1) : 0;
+  return Array.from({ length: count }, (_, i) => pick[Math.round(i * step)]);
 }
 
 export const photosIn = (photos: Shot[], { from, to }: Days): Shot[] => photos.filter((p) => p.day >= from && p.day <= to);
