@@ -213,21 +213,30 @@ describe("createPhoneSorter", () => {
       const store = disk();
       const s = createPhoneSorter(fake().model, now, createCorrections(store), none);
       await s.sort("food, beach", photos);
-      await s.move("food, beach", "1", "food", "beach");
+      await s.move("food, beach", [{ id: "1", from: "food" }], "beach");
       expect((await s.sort("food, beach", photos)).groups).toEqual([{ name: "beach", photoIds: ["1", "2"] }]);
       const later = createPhoneSorter(fake().model, now, createCorrections(store), none);
       expect((await later.sort("makanan, pantai", photos)).groups).toEqual([{ name: "pantai", photoIds: ["1", "2"] }]);
     });
+    it("learns from several photos moved at once, and saves them in one go", async () => {
+      let writes = 0;
+      const store = { getItem: async () => null, setItem: async () => void writes++ };
+      const s = createPhoneSorter(fake().model, now, createCorrections(store), none);
+      await s.sort("food, beach", photos);
+      await s.move("food, beach", [{ id: "1", from: "food" }, { id: "2", from: "beach" }], "Not sure");
+      expect((await s.sort("food, beach", photos)).groups).toEqual([{ name: "Not sure", photoIds: ["1", "2"] }]);
+      expect(writes).toBe(1);
+    });
     it("remembers 'Not sure' as an answer too", async () => {
       const s = createPhoneSorter(fake().model, now, createCorrections(disk()), none);
       await s.sort("food", photos);
-      await s.move("food", "1", "food", "Not sure");
+      await s.move("food", [{ id: "1", from: "food" }], "Not sure");
       expect((await s.sort("food", photos)).groups).toEqual([{ name: "Not sure", photoIds: ["1", "2"] }]);
     });
     it("works for people groups", async () => {
       const s = createPhoneSorter(fake().model, now, createCorrections(disk()), none);
       await s.sort("people, no people", photos);
-      await s.move("people, no people", "1", "no people", "people");
+      await s.move("people, no people", [{ id: "1", from: "no people" }], "people");
       expect((await s.sort("orang, tanpa orang", photos)).groups).toEqual([{ name: "orang", photoIds: ["1", "2"] }]);
     });
   });

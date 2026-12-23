@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { builtInSort, movePhoto } from "./groups";
+import { builtInSort, movePhotos } from "./groups";
 import type { PhotoMeta } from "./types";
 
 const H = 3600_000;
@@ -21,20 +21,23 @@ describe("builtInSort", () => {
   });
 });
 
-describe("movePhoto", () => {
+describe("movePhotos", () => {
   const groups = [{ name: "food", photoIds: ["a", "b"] }, { name: "Not sure", photoIds: ["c"] }];
   const order = ["food", "beach"];
   it("moves a photo to another group", () => {
-    expect(movePhoto(groups, "c", "food", order)).toEqual([{ name: "food", photoIds: ["a", "b", "c"] }]);
+    expect(movePhotos(groups, ["c"], "food", order)).toEqual([{ name: "food", photoIds: ["a", "b", "c"] }]);
+  });
+  it("moves several at once, from any group, and keeps the ones that were there", () => {
+    expect(movePhotos(groups, ["c", "b"], "beach", order)).toEqual([{ name: "food", photoIds: ["a"] }, { name: "beach", photoIds: ["c", "b"] }]);
   });
   it("can fill a group that had no photos yet, in the order typed", () => {
-    expect(movePhoto(groups, "a", "beach", order)).toEqual([
+    expect(movePhotos(groups, ["a"], "beach", order)).toEqual([
       { name: "food", photoIds: ["b"] },
       { name: "beach", photoIds: ["a"] },
       { name: "Not sure", photoIds: ["c"] },
     ]);
   });
   it("can send a photo to Not sure", () => {
-    expect(movePhoto(groups, "a", "Not sure", order)[1]).toEqual({ name: "Not sure", photoIds: ["c", "a"] });
+    expect(movePhotos(groups, ["a"], "Not sure", order)[1]).toEqual({ name: "Not sure", photoIds: ["c", "a"] });
   });
 });

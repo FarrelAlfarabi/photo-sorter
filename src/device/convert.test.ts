@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { base64ToBytes, newestFirst, rgbaToGray, toPhotoMeta } from "./convert";
+import { newestFirst, rgbaToGray, toPhotoMeta } from "./convert";
 
 describe("rgbaToGray", () => {
   it("turns pixels into one brightness number each", () => {
@@ -19,7 +19,7 @@ describe("toPhotoMeta", () => {
   it("copies the basics", () => {
     expect(toPhotoMeta(asset, {})).toEqual({
       id: "1", filename: "IMG_1.jpg", width: 4000, height: 3000, takenAt: 1_700_000_000_000,
-      lat: undefined, lon: undefined, hasCameraExif: false,
+      lat: undefined, lon: undefined, hasCameraExif: false, changedAt: 1_700_000_000_000,
     });
   });
 

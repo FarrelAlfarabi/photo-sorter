@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Cut } from "./cleanup";
 import type { PhotoMeta } from "./types";
-import { stayAt, whereIs, wholeSet } from "./viewer";
+import { reviewSet, stayAt, whereIs, wholeSet } from "./viewer";
 
 const meta = (id: string, takenAt: number): PhotoMeta => ({ id, takenAt, width: 1, height: 1, filename: id });
 const groups = [{ name: "food", photoIds: ["b"] }, { name: "Not sure", photoIds: ["a"] }];
@@ -19,6 +19,11 @@ describe("the view of all photos", () => {
     expect(say("d")).toBe("Left out: duplicate");
     expect(say("e")).toBe("Left out: screenshot");
     expect(say("x")).toBe("Left out: near copy of another photo");
+  });
+  it("opens a duplicate next to the photo that stays, and other junk with its own kind", () => {
+    const plan = { mode: "suggest-only" as const, cuts: [...cuts, { id: "f", reason: "duplicate" as const, keptId: "a" }, { id: "g", reason: "blurry" as const }], bursts: [] };
+    expect(reviewSet(plan, "d")).toEqual(["a", "d", "f"]);
+    expect(reviewSet(plan, "c")).toEqual(["c", "g"]);
   });
   it("shows the next photo after one was moved away, or the last one, or nothing", () => {
     expect(stayAt(1, 3)).toBe(1);
