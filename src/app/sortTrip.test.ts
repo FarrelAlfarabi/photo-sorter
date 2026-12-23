@@ -1,100 +1,120 @@
 import { describe, expect, it, vi } from "vitest";
-import { AiError, demoAiClient, type AiClient } from "../ai/client";
 import type { CleanupPlan } from "../core/cleanup";
-import { CONSENT_VERSION } from "../core/consent";
-import { createDescriptionCache } from "../core/descriptionCache";
 import type { PhotoMeta } from "../core/types";
-import { sortTrip, type SortTripInput } from "./sortTrip";
+import { leftOutText, sortTrip, type SortTripInput } from "./sortTrip";
 
 const T0 = Date.UTC(2026, 5, 1, 9);
 const meta = (id: string, h = 0): PhotoMeta => ({ id, takenAt: T0 + h * 3600_000, width: 1, height: 1, filename: id });
 const noCuts: CleanupPlan = { mode: "suggest-only", cuts: [], bursts: [] };
-const memoryStorage = () => {
-  const m = new Map<string, string>();
-  return { getItem: async (k: string) => m.get(k) ?? null, setItem: async (k: string, v: string) => void m.set(k, v) };
-};
-const agreed = { version: CONSENT_VERSION, agreed: true };
+const speed = { perPhotoMs: [], failed: 1, loadMs: 0, wordsMs: 0, totalMs: 0, before: {} as never, after: {} as never };
 
 function input(extra: Partial<SortTripInput> = {}): SortTripInput {
   return {
     request: "food",
-    photos: [meta("a"), meta("b")],
+    photos: [meta("a"), meta("b", 30)],
     cleanup: noCuts,
-    cache: createDescriptionCache(memoryStorage()),
-    client: { ...demoAiClient(), isDemo: false },
-    loadPreview: async (id) => ({ id, base64: "AA", mimeType: "image/jpeg" }),
-    consent: agreed,
+    uris: { a: "file://a", b: "file://b" },
+    sorter: { sort: vi.fn(async (_r: string, photos: { id: string }[]) => ({ groups: [{ name: "food", photoIds: photos.map((p: { id: string }) => p.id) }], copies: [] as string[], speed })) },
     tzOffsetMinutes: 0,
     ...extra,
   };
 }
 
 describe("sortTrip", () => {
-  it("answers 'by day' on the phone with no AI and no consent needed", async () => {
-    const client = { ...demoAiClient(), describe: vi.fn() };
-    const out = await sortTrip(input({ request: "by day", client, consent: null, photos: [meta("a"), meta("b", 30)] }));
-    expect(out.kind).toBe("done");
-    if (out.kind === "done") {
-      expect(out.source).toBe("built-in");
-      expect(out.groups).toHaveLength(2);
-    }
-    expect(client.describe).not.toHaveBeenCalled();
+  it("answers 'by day' from time alone", async () => {
+    const inp = input({ request: "by day" });
+    const out = await sortTrip(inp);
+    expect(out.source).toBe("time");
+    expect(out.groups).toHaveLength(2);
+    expect(inp.sorter!.sort).not.toHaveBeenCalled();
   });
 
-  it("asks for consent before sending any photo to a real server", async () => {
-    const client = { ...demoAiClient(), isDemo: false, describe: vi.fn() };
-    const out = await sortTrip(input({ client, consent: null }));
-    expect(out).toEqual({ kind: "needs-consent", toDescribe: 2 });
-    expect(client.describe).not.toHaveBeenCalled();
+  it("gives the model no time for a photo whose time is only a guess", async () => {
+    const inp = input({ photos: [{ ...meta("a"), hasCameraExif: true, roughTime: true }] });
+    await sortTrip(inp);
+    expect(inp.sorter!.sort).toHaveBeenCalledWith("food", [{ id: "a", uri: "file://a" }], undefined);
   });
 
-  it("does not need consent in demo mode (nothing leaves the phone)", async () => {
-    const out = await sortTrip(input({ client: demoAiClient(), consent: null }));
-    expect(out.kind).toBe("done");
+  it("sorts anything else with the model on the phone", async () => {
+    const onProgress = vi.fn();
+    const inp = input({ onProgress });
+    const out = await sortTrip(inp);
+    expect(inp.sorter!.sort).toHaveBeenCalledWith("food", [{ id: "a", uri: "file://a", moment: { takenAt: T0 } }, { id: "b", uri: "file://b", moment: { takenAt: T0 + 30 * 3600_000 } }], onProgress);
+    expect(out).toEqual({
+      groups: [{ name: "food", photoIds: ["a", "b"] }],
+      source: "phone-ai",
+      speed,
+      unread: 1,
+      leftOut: { duplicate: 0, blurry: 0, screenshot: 0, copy: 0 },
+    });
   });
 
-  it("describes only new photos, saves them, then sorts by text", async () => {
-    const cache = createDescriptionCache(memoryStorage());
-    await cache.saveMany({ a: { description: "ramen", tags: ["food"] } });
-    const base = demoAiClient();
-    const client: AiClient = { ...base, isDemo: false, describe: vi.fn(base.describe), sort: vi.fn(base.sort) };
-    const out = await sortTrip(input({ cache, client }));
-    expect((client.describe as any).mock.calls[0][0].map((i: any) => i.id)).toEqual(["b"]);
-    expect(await cache.knownIds()).toEqual(new Set(["a", "b"]));
-    expect(out.kind === "done" && out.source).toBe("ai");
-    expect((client.sort as any).mock.calls[0][1].map((p: any) => p.id).sort()).toEqual(["a", "b"]);
-  });
-
-  it("puts photos that could not be described into Not sure", async () => {
-    const cuts: CleanupPlan = { mode: "suggest-only", cuts: [{ id: "b", reason: "blurry" }], bursts: [] };
-    const out = await sortTrip(input({ cleanup: cuts, client: demoAiClient() }));
-    if (out.kind !== "done") throw new Error("expected done");
-    expect(out.groups.find((g) => g.name === "Not sure")?.photoIds).toContain("b");
-  });
-
-  it("falls back to the free offline sort when the AI sort fails", async () => {
-    const cache = createDescriptionCache(memoryStorage());
-    await cache.saveMany({ a: { description: "ramen", tags: ["food"] }, b: { description: "hill", tags: ["view"] } });
-    const client: AiClient = { ...demoAiClient(), isDemo: false, sort: vi.fn().mockRejectedValue(new AiError("down")) };
-    const out = await sortTrip(input({ cache, client }));
-    if (out.kind !== "done") throw new Error("expected done");
-    expect(out.source).toBe("offline");
-    expect(out.groups[0]).toEqual({ name: "food", photoIds: ["a"] });
-  });
-
-  it("reports when the allowance ran out part way", async () => {
-    const client: AiClient = {
-      ...demoAiClient(),
-      isDemo: false,
-      describe: async (images) => ({
-        results: [{ id: images[0].id, description: "x", tags: ["food"] }],
-        remaining: 0,
-        notDescribed: images.slice(1).map((i) => i.id),
-      }),
+  it("gives each photo a key that changes when the photo was edited", async () => {
+    const keyOf = async (changedAt?: number) => {
+      const inp = input({ photos: [{ ...meta("a"), hasCameraExif: false, changedAt }] });
+      await sortTrip(inp);
+      return vi.mocked(inp.sorter!.sort).mock.calls[0][1][0].key;
     };
-    const out = await sortTrip(input({ client }));
-    if (out.kind !== "done") throw new Error("expected done");
-    expect(out.hitLimit).toBe(true);
-    expect(out.notDescribed).toBe(1);
+    expect(await keyOf(5)).toBe(await keyOf(5));
+    expect(await keyOf(5)).not.toBe(await keyOf(6));
+    // A scan saved by an older version does not say when the photo was changed.
+    expect(await keyOf()).toBeUndefined();
+  });
+
+  it("does not trust the date of a photo that lost its camera data", async () => {
+    const inp = input({ photos: [{ ...meta("a"), hasCameraExif: false }] });
+    await sortTrip(inp);
+    expect(inp.sorter!.sort).toHaveBeenCalledWith("food", [{ id: "a", uri: "file://a" }], undefined);
+  });
+
+  it("says so when the model is missing from the build, but 'by day' still works", async () => {
+    await expect(sortTrip(input({ sorter: null }))).rejects.toThrow(/missing/i);
+    expect((await sortTrip(input({ sorter: null, request: "per hari" }))).groups).toHaveLength(2);
+  });
+
+  it("counts near copies the sorter left out", async () => {
+    const sorter = { sort: async () => ({ groups: [{ name: "food", photoIds: ["a"] }], copies: ["b"], speed }) };
+    const { leftOut } = await sortTrip(input({ sorter }));
+    expect(leftOut.copy).toBe(1);
+    expect(leftOutText(leftOut)).toBe("Left out: 1 near copy. It is still on your phone.");
+    expect(leftOutText({ ...leftOut, copy: 5 })).toBe("Left out: 5 near copies. They are still on your phone.");
+  });
+
+  describe("photos the clean up suggests removing", () => {
+    const cleanup: CleanupPlan = {
+      mode: "suggest-only",
+      cuts: [
+        { id: "copy", reason: "duplicate", keptId: "a" },
+        { id: "smear", reason: "blurry" },
+        { id: "shot", reason: "screenshot" },
+      ],
+      bursts: [{ bestId: "a", ids: ["a", "copy"] }],
+    };
+    const photos = [meta("a"), meta("copy"), meta("smear"), meta("shot"), meta("b", 30)];
+
+    it.each(["by day", "food"])("stay out of every group: %s", async (request) => {
+      const out = await sortTrip(input({ request, photos, cleanup }));
+      expect(out.groups.flatMap((g) => g.photoIds)).toEqual(["a", "b"]);
+      expect(out.leftOut).toEqual({ duplicate: 1, blurry: 1, screenshot: 1, copy: 0 });
+    });
+
+    it("counts only this trip's photos as left out", async () => {
+      const out = await sortTrip(input({ request: "by day", photos: [meta("a"), meta("copy")], cleanup }));
+      expect(out.leftOut).toEqual({ duplicate: 1, blurry: 0, screenshot: 0, copy: 0 });
+    });
+  });
+});
+
+describe("leftOutText", () => {
+  it("says what was left out and that nothing was deleted", () => {
+    expect(leftOutText({ duplicate: 3, blurry: 1, screenshot: 2, copy: 0 })).toBe(
+      "Left out: 3 duplicates, 1 blurry photo, 2 screenshots. They are still on your phone.",
+    );
+  });
+  it("skips empty kinds and uses the right word for one", () => {
+    expect(leftOutText({ duplicate: 1, blurry: 0, screenshot: 0, copy: 0 })).toBe("Left out: 1 duplicate. It is still on your phone.");
+  });
+  it("is empty when nothing was left out", () => {
+    expect(leftOutText({ duplicate: 0, blurry: 0, screenshot: 0, copy: 0 })).toBe("");
   });
 });

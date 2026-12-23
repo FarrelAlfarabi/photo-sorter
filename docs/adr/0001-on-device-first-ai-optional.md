@@ -1,6 +1,7 @@
 # 0001. On-device cleanup first, AI labels optional
 
 Status: accepted (2026-10-29, Farrel)
+Partly replaced by 0003.
 
 ## Decision
 The core feature (trips, duplicates, blur, screenshots, best shot) runs on the phone with no upload.

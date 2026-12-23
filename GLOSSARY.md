@@ -1,16 +1,30 @@
 # Glossary
 
-- **Trip**: a run of photos with no gap over 48 hours and no jump over 100 km between them.
-- **Burst**: photos that look almost the same (hash distance 6 bits or less). One is the best shot.
+- **Trip**: a time the user was away from their usual area, shown by the places saved in their photos. Without saved places nothing is called a trip. _Avoid_: calling any run of dates a trip.
+- **Usual area**: where the user normally is, such as home or work. _Avoid_: home, because a user can have more than one.
+- **Everyday photos**: photos that belong to no trip. They can still be sorted.
+- **Group**: photos that match one part of a request. A photo is in one group only.
+- **Album**: a group saved in the phone's gallery. _Avoid_: folder.
+- **Remove**: put a photo in the phone's trash, where it can still be brought back for a while. _Avoid_: delete, which means gone for good.
+- **Burst**: photos of the same shot: copies (hash distance 3 bits or less), or taken within 10 seconds of each other and 12 bits or less. One is the best shot.
 - **Best shot**: the sharpest photo in a burst.
 - **Cut**: a photo the app suggests removing: blurry, screenshot, or duplicate. Always a suggestion, never automatic.
+- **Kept**: a suggested photo the user unticked. It is not deleted, and it goes back into groups and albums.
 - **Hash (dHash)**: a 64-bit fingerprint of a picture's shape. Similar pictures have similar fingerprints.
-- **Sharpness**: Laplacian variance of a small grayscale copy. Low means blurry.
+- **Sharpness**: Laplacian variance of a small grayscale copy. Very low means there is almost nothing to see. Also picks the best shot.
+- **Crispness**: how much fine detail a photo loses when it is blurred again, 0 to 1. Low means smeared or out of focus.
+- **Left out**: photos of a sorted set that go in no group and no album: clean up suggestions and near copies. They stay on the phone, and the result screen says how many.
+- **Near copy**: the same shot as another photo in the set, or almost the same within 10 minutes. Only the one that fits its group best is shown.
+- **Not a photo**: a picture of a screen or paper, such as a chat, a receipt or a code. It goes to Not sure, unless the user moves it.
 - **Wrong-cut rate**: share of good photos wrongly suggested for removal. The hard test gate.
 - **Catch rate**: share of real junk the app found.
-- **Description**: one-line AI summary plus tags for one 512px preview (Gemini now, swappable). Saved on the phone; paid for once.
+- **Placed right**: share of the photos put in a group that belong there. The more important of the two sorting scores. Target 95%.
+- **Found**: share of the photos that belong in a group that were put there. Target 85%.
 - **Request**: what the user types to sort a trip, e.g. "food, views, selfies".
-- **Allowance**: AI photos a user may still describe: 100 free a month plus trip pack photos.
-- **Trip pack**: $2.99 purchase, 2,000 photos, no ads.
-- **Not sure**: group for photos the sort could not place or that have no description.
-- **Demo mode**: no server set up; fake labels, nothing uploaded.
+- **Not sure**: photos the sort could not place or could not open, and pictures that are not a photo. They are never put in an album.
+- **Phone model**: the picture model shipped inside the app. Runs on the phone, uploads nothing.
+- **Everyday words**: 60 common things a photo can show. A group must clearly beat them, or the photo goes to Not sure.
+- **Ready made group**: a group name shown as a button. Each was scored on real photos.
+- **Person finder**: the small model that says how much of a photo a person covers (YOLOX-Nano).
+- **Correction**: a photo the user moved to another group. Saved on the phone, used in later sorts, can be reset.
+- **Neighbours**: photos taken within 5 minutes and 200 m. They can decide for an unclear photo.

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Photo Sorter",
     "slug": "photo-sorter",
-    "version": "1.0.0",
+    "version": "1.8.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -22,16 +22,23 @@
         "READ_MEDIA_IMAGES",
         "ACCESS_MEDIA_LOCATION",
         "READ_EXTERNAL_STORAGE"
+      ],
+      "versionCode": 10,
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.INTERNET",
+        "android.permission.SYSTEM_ALERT_WINDOW"
       ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
+      "./plugins/keepModelsUnpacked",
       [
         "expo-media-library",
         {
-          "photosPermission": "Photo Sorter reads your photos to find trips, duplicates and blurry shots. Photos only leave the phone if you turn on AI sorting.",
+          "photosPermission": "Photo Sorter reads your photos on this phone to find busy days, duplicates and blurry shots, and to sort them. Photos never leave the phone.",
           "isAccessMediaLocationEnabled": true,
           "granularPermissions": [
             "photo"
@@ -39,10 +46,13 @@
         }
       ],
       [
-        "react-native-google-mobile-ads",
+        "expo-build-properties",
         {
-          "androidAppId": "ca-app-pub-3940256099942544~3347511713",
-          "iosAppId": "ca-app-pub-3940256099942544~1458002511"
+          "android": {
+            "minSdkVersion": 30,
+            "enableMinifyInReleaseBuilds": false,
+            "enableShrinkResourcesInReleaseBuilds": false
+          }
         }
       ]
     ]
