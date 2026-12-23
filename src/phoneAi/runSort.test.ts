@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createCorrections } from "./learn";
 import type { Known } from "./known";
+import type { Seen } from "./seen";
 import { createPhoneSorter, type PhoneModel, type PhonePhoto } from "./runSort";
 
 function fake(over: Partial<PhoneModel> = {}) {
@@ -92,6 +93,77 @@ describe("createPhoneSorter", () => {
     const r = await createPhoneSorter(model, now, undefined, none).sort("food, people", [{ id: "x", uri: "bad" }]);
     expect(r.groups).toEqual([{ name: "Not sure", photoIds: ["x"] }]);
     expect(r.speed.failed).toBe(1);
+  });
+
+  describe("opening photos ahead", () => {
+    const list = ["a", "b", "c", "d"].map((id) => ({ id, uri: `${id}.jpg` }));
+    it("opens the next photos while the model reads this one", async () => {
+      const log: string[] = [];
+      const { model } = fake({
+        openAhead: (uri, people) => void log.push(`open ${uri}${people ? " people" : ""}`),
+        imageVector: async (uri) => (log.push(`read ${uri}`), [1, 0, 0]),
+      });
+      await createPhoneSorter(model, now, undefined, none).sort("food", list);
+      expect(log).toEqual(["open a.jpg", "open b.jpg", "open c.jpg", "read a.jpg", "open d.jpg", "read b.jpg", "read c.jpg", "read d.jpg"]);
+    });
+    it("opens nothing that was read before", async () => {
+      const opened: string[] = [];
+      const { model } = fake({ openAhead: (uri, people) => void opened.push(`${uri} ${people}`) });
+      const s = createPhoneSorter(model, now, undefined, none);
+      await s.sort("food, people", [list[1]]);
+      opened.length = 0;
+      await s.sort("food, people", list.slice(0, 3));
+      expect(opened).toEqual(["a.jpg true", "c.jpg true"]);
+    });
+  });
+  it("does not look for people in a picture that goes in no group anyway", async () => {
+    const { model, calls } = fake({ imageVector: async () => [0, 0, -1] });
+    const r = await createPhoneSorter(model, now, undefined, none).sort("people, no people", photos);
+    expect(r.groups).toEqual([{ name: "Not sure", photoIds: ["1", "2"] }]);
+    expect(calls.people).toBe(0);
+  });
+
+  describe("remembering what the model saw", () => {
+    const keyed = photos.map((p) => ({ ...p, key: `${p.id}|name` }));
+    const shelf = () => {
+      const saved = new Map<string, Seen>();
+      return { saved, load: async () => new Map(saved), add: async (key: string, seen: Seen) => void saved.set(key, seen) };
+    };
+    it("does not read a photo again after the app was closed", async () => {
+      const store = shelf();
+      const first = fake();
+      const a = await createPhoneSorter(first.model, now, undefined, none, store).sort("food, beach, people", keyed);
+      const later = fake();
+      const b = await createPhoneSorter(later.model, now, undefined, none, store).sort("food, beach, people", keyed);
+      expect(b.groups).toEqual(a.groups);
+      expect([later.calls.image, later.calls.people]).toEqual([0, 0]);
+    });
+    it("reads a photo again when another photo got its number", async () => {
+      const store = shelf();
+      await createPhoneSorter(fake().model, now, undefined, none, store).sort("food", keyed);
+      const later = fake();
+      await createPhoneSorter(later.model, now, undefined, none, store).sort("food", [{ ...keyed[0], key: "1|other" }]);
+      expect(later.calls.image).toBe(1);
+    });
+    it("adds the people check later when only the picture was read before", async () => {
+      const store = shelf();
+      await createPhoneSorter(fake().model, now, undefined, none, store).sort("food", keyed);
+      const later = fake();
+      const s = createPhoneSorter(later.model, now, undefined, none, store);
+      expect((await s.sort("people", keyed)).groups[0]).toEqual({ name: "people", photoIds: ["2"] });
+      expect([later.calls.image, later.calls.people]).toEqual([0, 2]);
+      expect(store.saved.get("2|name")!.share).toBe(0.3);
+    });
+    it("still sorts when the phone cannot save", async () => {
+      const broken = { load: async () => Promise.reject(new Error("x")), add: async () => Promise.reject(new Error("full")) };
+      const r = await createPhoneSorter(fake().model, now, undefined, none, broken).sort("food", keyed);
+      expect(r.groups[0]).toEqual({ name: "food", photoIds: ["1"] });
+    });
+    it("does not save a photo without a key", async () => {
+      const store = shelf();
+      await createPhoneSorter(fake().model, now, undefined, none, store).sort("food", photos);
+      expect(store.saved.size).toBe(0);
+    });
   });
 
   describe("near copies", () => {
