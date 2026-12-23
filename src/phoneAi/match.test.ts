@@ -1,8 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { averageUnit, matchPhotos as match, parseGroups, promptsFor, type WordGroup } from "./match";
+import { averageUnit, matchPhotos as match, parseGroups, promptsFor, requestOf, type WordGroup } from "./match";
 
 const matchPhotos = (...args: Parameters<typeof match>) => match(...args).groups;
 const f = (...n: number[]) => Float32Array.from(n);
+
+describe("requestOf", () => {
+  const names = (chosen: string[], own: string) => parseGroups(requestOf(chosen, own)).map((g) => g.name);
+  it("joins the tapped groups and the user's own words", () => {
+    expect(requestOf(["Food", "Hotel room"], "")).toBe("Food, Hotel room");
+    expect(names(["Food"], "sushi, my cat")).toEqual(["Food", "sushi", "my cat"]);
+    expect(requestOf([], "  ")).toBe("");
+  });
+  it("understands a whole sentence next to tapped groups", () => {
+    expect(names(["Food"], "sort into sushi and cats")).toEqual(["Food", "sushi", "cats"]);
+  });
+  it("makes one group of a word that was also tapped", () => {
+    expect(names(["Food"], "food, cats")).toEqual(["Food", "cats"]);
+  });
+});
 
 describe("parseGroups", () => {
   it("makes one group per comma item", () => {

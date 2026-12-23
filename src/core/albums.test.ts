@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { albumPlan, albumsText, createLabel, safeAlbumName, shortList, tripTitle } from "./albums";
+import { albumPlan, albumsText, createLabel, goLabel, safeAlbumName, shortList, tripTitle } from "./albums";
 
 describe("tripTitle", () => {
   it("shows one date for a one-day trip and a range otherwise", () => {
@@ -41,20 +41,19 @@ describe("albumPlan", () => {
   });
 });
 
-describe("createLabel", () => {
+describe("the album buttons", () => {
   const album = (name: string, n: number) => ({ name, photoIds: Array.from({ length: n }, (_, i) => `${i}`) });
-  it("says how much will be copied", () => {
-    expect(createLabel([album("a", 3), album("b", 9)], false)).toBe("Create 2 albums, copy 12 photos");
-    expect(createLabel([album("a", 1)], false)).toBe("Create 1 album, copy 1 photo");
+  it("say how many albums", () => {
+    expect(createLabel([album("a", 3), album("b", 9)], false)).toBe("Create 2 albums");
+    expect(createLabel([album("a", 1)], false)).toBe("Create 1 album");
+    expect(createLabel([album("a", 2)], true)).toBe("Create 1 more album");
   });
-  it("says more when some albums were made already", () => {
-    expect(createLabel([album("a", 2)], true)).toBe("Create 1 more album, copy 2 photos");
+  it("ask for a tick when there is nothing to create", () => {
+    expect(createLabel([], false)).toBe("Tick an album first");
   });
-  it("says move when the photos will move", () => {
-    expect(createLabel([album("a", 2)], false, "move")).toBe("Create 1 album, move 2 photos");
-  });
-  it("asks for a tick when there is nothing to create", () => {
-    expect(createLabel([], false)).toBe("Tick an album to create it");
+  it("say on the last tap what will happen to how many photos", () => {
+    expect(goLabel([album("a", 3), album("b", 9)], "copy")).toBe("Copy 12 photos");
+    expect(goLabel([album("a", 1)], "move")).toBe("Move 1 photo");
   });
 });
 

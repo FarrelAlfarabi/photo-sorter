@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeWord, READY_GROUPS, toggleGroup } from "./describe";
+import { describeWord, READY_GROUPS } from "./describe";
 import { parseGroups } from "./match";
 
 describe("describeWord", () => {
@@ -29,14 +29,5 @@ describe("describeWord", () => {
 describe("ready made groups", () => {
   it("each stand for one group", () => {
     for (const g of READY_GROUPS) expect(parseGroups(g)).toHaveLength(1);
-  });
-  it("go in and out of the request with a tap", () => {
-    expect(toggleGroup("", "Food")).toBe("Food");
-    expect(toggleGroup("Food", "Beach")).toBe("Food, Beach");
-    expect(toggleGroup("food, Beach", "Food")).toBe("Beach");
-    expect(toggleGroup("Beach", "Beach")).toBe("");
-  });
-  it("replace 'by day', which is not a group", () => {
-    expect(toggleGroup("by day", "Food")).toBe("Food");
   });
 });
