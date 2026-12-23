@@ -1,4 +1,4 @@
-import { groupByDay } from "./trips";
+import { groupByDay } from "./days";
 import type { PhotoMeta } from "./types";
 
 export interface Group {

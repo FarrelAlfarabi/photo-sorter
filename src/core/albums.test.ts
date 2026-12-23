@@ -4,8 +4,8 @@ import { albumPlan, albumsText, safeAlbumName, tripTitle } from "./albums";
 describe("tripTitle", () => {
   it("shows one date for a one-day trip and a range otherwise", () => {
     const d = (day: number) => Date.UTC(2026, 5, day, 10);
-    expect(tripTitle({ start: d(1), end: d(1), photoIds: [] }, 0)).toBe("1 Jun 2026");
-    expect(tripTitle({ start: d(1), end: d(3), photoIds: [] }, 0)).toBe("1 to 3 Jun 2026");
+    expect(tripTitle({ start: d(1), end: d(1) }, 0)).toBe("1 Jun 2026");
+    expect(tripTitle({ start: d(1), end: d(3) }, 0)).toBe("1 to 3 Jun 2026");
   });
 });
 

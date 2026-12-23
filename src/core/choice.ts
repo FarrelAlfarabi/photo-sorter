@@ -15,6 +15,10 @@ export function toDay(ms: number): Day {
   return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 }
 
+/** Days since 1970, to count days without clock changes getting in the way. */
+export const dayNumber = (day: Day): number => Date.parse(`${day}T00:00:00Z`) / 86_400_000;
+export const dayFromNumber = (n: number): Day => new Date(n * 86_400_000).toISOString().slice(0, 10);
+
 const midnight = (day: Day, plusDays = 0) => {
   const [y, m, d] = day.split("-").map(Number);
   return new Date(y, m - 1, d + plusDays).getTime();

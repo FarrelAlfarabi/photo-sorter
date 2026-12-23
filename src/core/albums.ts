@@ -1,5 +1,4 @@
 import type { Group } from "./groups";
-import type { Trip } from "./trips";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -9,7 +8,7 @@ const parts = (ms: number, tz: number) => {
 };
 
 /** "1 Jun 2026" or "1 to 3 Jun 2026" or "30 Jun to 2 Jul 2026". */
-export function tripTitle(trip: Trip, tzOffsetMinutes: number): string {
+export function tripTitle(trip: { start: number; end: number }, tzOffsetMinutes: number): string {
   const a = parts(trip.start, tzOffsetMinutes);
   const b = parts(trip.end, tzOffsetMinutes);
   if (a.year !== b.year) return `${a.day} ${a.month} ${a.year} to ${b.day} ${b.month} ${b.year}`;

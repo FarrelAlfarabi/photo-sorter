@@ -1,4 +1,4 @@
-import { distanceKm } from "../core/trips";
+import { distanceKm } from "../core/places";
 
 export interface Moment {
   takenAt: number;
