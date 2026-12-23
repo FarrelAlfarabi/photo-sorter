@@ -39,6 +39,7 @@ export function HomeScreen(p: Props) {
   const all = p.sets?.all;
   const count = (set: PhotoSet) => set.photoIds.filter((id) => !p.junk.has(id)).length;
   const photos = (n: number) => `${n} photo${n === 1 ? "" : "s"}`;
+  const choose = <Row icon="pick" title="Choose photos yourself" text="By date, from an album, or one by one" onPress={p.onChoose} disabled={busy} />;
 
   return (
     <ScrollView contentContainerStyle={styles.body}>
@@ -65,10 +66,12 @@ export function HomeScreen(p: Props) {
 
       {p.findMoments ? (
         <>
+          {/* Above the moments, because there can be many of them. */}
+          {choose}
           <View>
             <Text style={s.h2} accessibilityRole="header">Moments</Text>
             <Text style={s.small}>
-              {!p.moments ? "Checking dates for new moments. This is not a scan." : p.moments.length ? "Days when you took many more photos than usual. Tap one to sort it." : "No days stand out. Choose your photos below."}
+              {!p.moments ? "Checking dates for new moments. This is not a scan." : p.moments.length ? "Days when you took many more photos than usual. Tap one to sort it." : "No days stand out. Choose your photos yourself."}
             </Text>
           </View>
           <View style={styles.grid}>
@@ -98,8 +101,7 @@ export function HomeScreen(p: Props) {
           <Text style={s.small}>Reads only the dates of your photos, and sometimes the place and time zone. This is not a scan.</Text>
         </View>
       )}
-
-      <Row icon="pick" title="Choose photos yourself" text="By date, from an album, or one by one" onPress={p.onChoose} disabled={busy} />
+      {!p.findMoments && choose}
     </ScrollView>
   );
 }
