@@ -19,7 +19,7 @@ describe("buildCleanupPlan", () => {
   });
 
   it("does not treat photos as one burst when their time is only a guess", () => {
-    const loose = "00000000000000ff"; // 8 bits away: enough in a burst, not enough otherwise
+    const loose = "00000000000000ff"; // 8 bits away: fine in a burst, not enough otherwise
     const run = (roughTime?: true) =>
       buildCleanupPlan([meta("a"), meta("b", { roughTime })], { a: an(A), b: an(loose) }).cuts.length;
     expect(run()).toBe(1);
@@ -111,12 +111,23 @@ describe("buildCleanupPlan", () => {
       expect(plan.cuts).toEqual([{ id: "b", reason: "duplicate", keptId: "a" }]);
     });
 
+    it("keeps both when something changed between two shots taken seconds apart", () => {
+      // The same picture, but a dark figure now stands in one part of it.
+      const figure = PICTURE.map((v, i) => (i % 90 > 60 && i % 90 < 70 && i > 90 * 30 && i < 90 * 60 ? 5 : v));
+      const smooth = (d: Uint8Array) => d.map((_, i) => (d[i] + d[Math.max(0, i - 1)]) / 2);
+      const plan = buildCleanupPlan([at("a", 0), at("b", 3)], {
+        a: { ...an(A), detail: smooth(PICTURE) },
+        b: { ...an(A_NEAR), detail: smooth(figure) },
+      });
+      expect(plan.cuts).toEqual([]);
+    });
+
     it("never cuts a photo that does not match the kept one directly", () => {
-      // a matches b and b matches c, but a and c are 20 bits apart. The sharpest is a.
-      const TWENTY_BITS = "00000000000fffff";
+      // The camera drifts: a matches b and b matches c, but a and c are too far apart. The sharpest is a.
+      const wave = (dx: number) => Uint8Array.from({ length: 7200 }, (_, i) => 128 + 90 * Math.sin((i % 90) / 5 + dx / 5 + Math.floor(i / 90) ** 2 / 300));
       const plan = buildCleanupPlan(
         [at("a", 0), at("b", 2), at("c", 4)],
-        { a: an(A, 900), b: an(TEN_BITS, 500), c: an(TWENTY_BITS, 700) },
+        { a: { ...an(A, 900), detail: wave(0) }, b: { ...an(A, 500), detail: wave(3) }, c: { ...an(A, 700), detail: wave(11) } },
       );
       expect(plan.cuts).toEqual([{ id: "b", reason: "duplicate", keptId: "a" }]);
       expect(plan.bursts).toEqual([{ bestId: "a", ids: ["a", "b"] }]);
