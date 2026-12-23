@@ -17,6 +17,19 @@ The test copies a real camera roll: about 240 public photos plus 250 pictures th
 | 100 private photos, now | 95% (86 of 91) | 97% (58 of 60) |
 | 107 older public photos, four requests, now | 94% (142 of 151) | 92% (96 of 104) |
 
+Version 1.5.0, after a test on 500 private photos showed false selfies, temples, hotel rooms and duplicates, and wide views left in Not sure:
+
+| | Version | Placed photos that were right | Matching photos found |
+|---|---|---|---|
+| 333 new public photos, marked by eye before the app's answers were seen | 1.4.1 | 91% (233 of 256) | 84% (198 of 237) |
+| Same photos | 1.5.0 | 94% (252 of 267) | 92% (219 of 237) |
+| 400 private photos, used to choose the fixes, so too kind | 1.4.1 | 90% (147 of 164) | 79% (126 of 159) |
+| Same photos | 1.5.0 | 97% (160 of 165) | 91% (141 of 155) |
+
+The 333 are Open Images validation photos, picked by subject so that hard ones are in: phones, white buildings, bedrooms, fields. They are cleaner than a camera roll. "Right" counts arguable groups as right. The limit for being sure went from 2.1 to 2.3, chosen on the private photos.
+
+Duplicates on 511 pairs of public animal and plant photos (iNaturalist, two photos of one sighting), treated as if taken seconds apart: 1.4.1 suggested 32 and 16 were the same shot. 1.5.0 suggests 20 and 16 are. The 4 wrong ones: three small animals or cameras in a big view, and one photo in other colours. On the private photos: 47 suggestions with 38 right before, 44 with 40 right now. The 4 others are the same scene a few seconds later.
+
 How sure this is:
 - The test half was looked at several times while choosing between models, so expect a little less on new photos.
 - 1.2.0 leaves out most screenshots before sorting. The 46% is the model alone, without that step.

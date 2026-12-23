@@ -12,7 +12,7 @@ Edge: tap a busy period, name it, and sort it into albums by your own words. Fre
 3. **Scan.** Time, GPS, fingerprint (dHash), sharpness and crispness for each. Copies in albums the app made are skipped.
 4. **Junk.** Screenshots, blurry, duplicates (sharpest of a burst kept). The blur check shrinks in halving steps, because one big Android shrink hides smears.
 5. **Review.** Every suggestion is shown and ticked. The user can untick any of them, and the app remembers that. Only ticked photos are removed, and Android asks once more. Removed means moved to the phone's trash, which Android keeps for about 30 days. The app needs Android 11 or newer for this.
-   - Two photos are duplicates when they look the same (dHash) and a 90 by 80 grey copy matches almost perfectly, or when they are one burst within 10 seconds. The grey copy keeps different receipts and chats apart.
+   - Two photos are duplicates when they look the same (dHash) and a 90 by 80 grey copy matches almost perfectly, or when they were taken within 10 seconds and nothing in them changed. For that the app lines the two grey copies up (small moves, 5% zoom), then looks at each part: one part that differs, like a person who walked in, keeps both. The review shows the photo that stays next to its duplicates.
    - Before the question, photos deleted since the scan are dropped. A duplicate stays when the photo to keep is gone.
    - Android's "OK" only means that the user tapped yes. So the app reads the photo list again and says how many are really in the trash.
 6. **Sort by request.** Ready made groups or typed words, English or common Indonesian.
