@@ -1,8 +1,8 @@
-import { dayRange, type Choice } from "../core/choice";
+import { dayRange, toDay, type Choice } from "../core/choice";
+import type { Shot } from "../core/moments";
 import { collectPhotos, type Page } from "../core/ownAlbums";
-import { looksLikeScreenshot } from "../core/screenshots";
 import type { PhotoMeta } from "../core/types";
-import { newestFirst, toPhotoMeta, whenTaken, type AssetLike } from "../device/convert";
+import { newestFirst, whenTaken, type AssetLike } from "../device/convert";
 
 export interface LibraryPhoto extends AssetLike {
   albumId?: string;
@@ -38,23 +38,12 @@ export async function photosFor<T extends LibraryPhoto>(choice: Choice, library:
   return newestFirst(await find(choice, library, own), Infinity);
 }
 
-const localDay = (ms: number) => new Date(ms).toDateString();
-
-/**
- * One photo from each day on which no chosen photo was taken, nearest days first, to learn where the user normally is.
- * Only their date and place are read. The pictures stay closed.
- */
-export async function daysAround<T extends LibraryPhoto>(chosen: number[], library: Library<T>, own: ReadonlySet<string>, limit: number): Promise<T[]> {
-  if (!chosen.length) return [];
-  const times = [...chosen].sort((a, b) => a - b);
-  const [first, last] = [times[0], times[times.length - 1]];
-  const away = (a: T) => Math.max(first - a.creationTime, a.creationTime - last, 0);
-  const days = new Set(times.map(localDay));
-  return (await collect(library, { sortBy: "creationTime" }, own))
-    .filter((a) => a.creationTime > 0 && !looksLikeScreenshot(toPhotoMeta(a, {})))
-    .sort((a, b) => away(a) - away(b))
-    .filter((a) => !days.has(localDay(a.creationTime)) && days.add(localDay(a.creationTime)))
-    .slice(0, limit);
+/** Every photo on the phone, by date only. Used to suggest busy periods. No picture is opened. */
+export async function allShots<T extends LibraryPhoto & { uri?: string }>(library: Library<T>, own: ReadonlySet<string>): Promise<Shot[]> {
+  return (await collect(library, { sortBy: "creationTime" }, own)).map((a) => {
+    const when = whenTaken(a);
+    return { id: a.id, uri: a.uri ?? "", filename: a.filename, ...when, day: toDay(when.takenAt) };
+  });
 }
 
 export type Saved = Pick<PhotoMeta, "id" | "filename" | "takenAt">;

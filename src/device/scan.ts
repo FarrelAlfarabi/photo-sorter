@@ -4,10 +4,12 @@ import * as MediaLibrary from "expo-media-library/legacy";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import jpeg from "jpeg-js";
 import { analyseGray } from "../core/analysis";
-import { daysAround, newestPhotos, photosFor, stillThere, type Library, type Saved } from "../app/choosePhotos";
+import { allShots, newestPhotos, photosFor, stillThere, type Library, type Saved } from "../app/choosePhotos";
 import type { MadeAlbums } from "../app/madeAlbums";
 import { moveToTrash } from "../app/trash";
-import type { Choice, Found } from "../core/choice";
+import type { Choice, Day, Found } from "../core/choice";
+import { cluePhotos, type Shot } from "../core/moments";
+import { awayDays, zoneMinutes } from "../core/places";
 import type { PhotoAnalysis, PhotoMeta } from "../core/types";
 import { base64ToBytes, rgbaToGray, toPhotoMeta, whenTaken } from "./convert";
 import { phoneModel } from "./phoneModel";
@@ -16,8 +18,8 @@ import { loadOwnAlbums, rememberAlbum } from "./storage";
 const W = 180;
 const H = 160;
 const PAGE = 500;
-/** Enough other days to learn where the user normally is, and still only a few seconds of reading. */
-const OTHER_DAYS = 120;
+/** About a year of days with photos: enough to learn where the user normally is. */
+const CLUE_DAYS = 365;
 /**
  * Halves the picture step by step. Android's own shrink skips most pixels when it goes from 4000 to 180 in one go,
  * which makes smeared photos look crisp. In steps, every pixel counts.
@@ -26,8 +28,6 @@ const SHRINK = [8, 4, 2, 1].map((k) => ({ resize: { width: W * k, height: H * k 
 
 export interface ScanResult {
   photos: PhotoMeta[];
-  /** Date and place of some photos that were not chosen. Kept in memory only, to learn the usual area. */
-  others: PhotoMeta[];
   analysis: Record<string, PhotoAnalysis>;
   /** Asset id -> file uri, for thumbnails. */
   uris: Record<string, string>;
@@ -111,7 +111,6 @@ export async function photoAlbums(): Promise<AlbumInfo[]> {
 
 /**
  * Reads the chosen photos and works out time, place, hash and sharpness for each.
- * Of other photos it only reads date and place, never the picture.
  * When `stopped` turns true it returns what it has so far.
  */
 export async function scanLibrary(
@@ -149,21 +148,25 @@ export async function scanLibrary(
     }
     onProgress(++done, assets.length);
   }
-  const others = await otherDays(photos, stopped);
-  return { photos, others, analysis, uris, chosen: assets.length, unchecked: photos.length - Object.keys(analysis).length };
+  return { photos, analysis, uris, chosen: assets.length, unchecked: photos.length - Object.keys(analysis).length };
 }
 
-/** Date and place of photos from other days, to learn the usual area. Never saved, so a scan from last time reads them again. */
-export async function otherDays(photos: PhotoMeta[], stopped: () => boolean = () => false): Promise<PhotoMeta[]> {
-  // Without places in the chosen photos there are no trips to find, so nothing else needs reading.
-  if (!photos.some((p) => p.lat !== undefined)) return [];
-  const others: PhotoMeta[] = [];
-  for (const asset of await daysAround(photos.map((p) => p.takenAt), library, await ownAlbums(), OTHER_DAYS)) {
-    if (stopped()) break;
-    const info = await photoInfo(asset.id);
-    if (info) others.push(toPhotoMeta(asset, info));
-  }
-  return others;
+/** Dates of all photos on the phone. */
+export const libraryShots = async (): Promise<Shot[]> => allShots(library, await ownAlbums());
+
+/** Which of the newest days were away from home, from one photo a day. Kept in memory only. Empty when nothing is known. */
+export async function daysAway(shots: Shot[]): Promise<Map<Day, boolean>> {
+  if (!phoneModel) return new Map();
+  const asked = cluePhotos(shots, CLUE_DAYS);
+  const found = new Map((await phoneModel.placesOf([...asked.values()])).map((c) => [c.id, c]));
+  return awayDays(
+    new Map(
+      [...asked].map(([day, id]) => {
+        const c = found.get(id);
+        return [day, { lat: c?.lat ?? undefined, lon: c?.lon ?? undefined, offset: zoneMinutes(c?.zone) }];
+      }),
+    ),
+  );
 }
 
 /** Which of these photos were not deleted since. */

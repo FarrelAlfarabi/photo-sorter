@@ -3,9 +3,11 @@ import type { CleanupPlan } from "../core/cleanup";
 import type { PhotoMeta } from "../core/types";
 import type { KeyValueStorage } from "../phoneAi/learn";
 
-/** The last finished scan. It holds only the photos the user chose, never the others the app looked at to learn the usual area. */
+/** The last finished scan. It holds only the photos the user chose. */
 export interface SavedScan {
   choice: Choice;
+  /** What the user called these photos. */
+  name?: string;
   photos: PhotoMeta[];
   uris: Record<string, string>;
   notes: string[];

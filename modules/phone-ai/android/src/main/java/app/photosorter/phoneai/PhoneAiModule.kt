@@ -110,6 +110,7 @@ class PhoneAiModule : Module() {
 
     // What Android itself says about these photos, right now.
     AsyncFunction("countPhotos") { ids: List<String>, inTrash: Boolean -> Gallery(context).count(ids, inTrash) }
+    AsyncFunction("placesOf") { ids: List<String> -> Gallery(context).places(ids) }
     AsyncFunction("copyToAlbum") { id: String, album: String -> Gallery(context).copy(id, album) }
     AsyncFunction("trashOwn") { ids: List<String> -> Gallery(context).trashOwn(ids) }
 

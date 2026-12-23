@@ -6,6 +6,7 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -28,6 +29,25 @@ class Gallery(private val context: Context) {
       putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, if (inTrash) MediaStore.MATCH_ONLY else MediaStore.MATCH_EXCLUDE)
     }
     resolver.query(Media.EXTERNAL_CONTENT_URI, arrayOf(Media._ID), query, null)?.use { it.count } ?: 0
+  }
+
+  /** Place and time zone from the notes the camera put in the file. The picture itself is not decoded. */
+  fun places(ids: List<String>): List<Map<String, Any?>> = ids.mapNotNull { id ->
+    try {
+      resolver.openInputStream(withPlace(photo(id)))?.use { file ->
+        val notes = ExifInterface(file)
+        val place = FloatArray(2)
+        val found = notes.getLatLong(place)
+        mapOf(
+          "id" to id,
+          "lat" to if (found) place[0].toDouble() else null,
+          "lon" to if (found) place[1].toDouble() else null,
+          "zone" to notes.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL),
+        )
+      }
+    } catch (e: Exception) {
+      null // Gone or damaged. One photo less to learn from.
+    }
   }
 
   fun copy(id: String, album: String): Map<String, String> {

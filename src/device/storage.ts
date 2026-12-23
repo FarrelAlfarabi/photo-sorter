@@ -1,7 +1,9 @@
 // Remembers, on this phone, the last scan, which albums the app made, which suggestions the user unticked and which photos they moved.
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { parseMade, type MadeAlbums } from "../app/madeAlbums";
+import { parseMoments } from "../app/savedMoments";
 import { createSavedScan } from "../app/savedScan";
+import type { SavedMoment } from "../core/moments";
 import { addIds, parseIds } from "../core/ownAlbums";
 import { createCorrections } from "../phoneAi/learn";
 
@@ -23,19 +25,9 @@ export const loadKept = () => loadIds(KEPT);
 
 export const saveKept = (ids: Iterable<string>) => AsyncStorage.setItem(KEPT, JSON.stringify([...ids]));
 
-const NOT_TRIPS = "notTrips.v1";
-export type TimeSpan = { start: number; end: number };
-
-/** Trips the user said are not trips. */
-export async function loadNotTrips(): Promise<TimeSpan[]> {
-  try {
-    const value: unknown = JSON.parse((await AsyncStorage.getItem(NOT_TRIPS)) ?? "[]");
-    return Array.isArray(value) ? value.filter((t) => typeof t?.start === "number" && typeof t?.end === "number") : [];
-  } catch {
-    return [];
-  }
-}
-export const saveNotTrips = (spans: TimeSpan[]) => AsyncStorage.setItem(NOT_TRIPS, JSON.stringify(spans));
+const MOMENTS = "moments.v1";
+export const loadMoments = async () => parseMoments(await AsyncStorage.getItem(MOMENTS));
+export const saveMoments = (list: SavedMoment[]) => AsyncStorage.setItem(MOMENTS, JSON.stringify(list));
 
 const MADE_ALBUMS = "madeAlbums.v1";
 export const loadMade = async () => parseMade(await AsyncStorage.getItem(MADE_ALBUMS));

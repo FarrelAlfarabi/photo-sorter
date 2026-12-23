@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Choice } from "../core/choice";
 import { whenTaken } from "../device/convert";
-import { daysAround, newestPhotos, photosFor, stillThere, type Find, type Library, type LibraryPhoto } from "./choosePhotos";
+import { allShots, newestPhotos, photosFor, stillThere, type Find, type Library, type LibraryPhoto } from "./choosePhotos";
 
 const at = (day: number, hour = 12) => new Date(2026, 5, day, hour).getTime();
 const p = (id: string, creationTime: number, extra: Partial<LibraryPhoto> = {}): LibraryPhoto => ({
@@ -80,20 +80,11 @@ describe("newestPhotos", () => {
   });
 });
 
-describe("daysAround", () => {
-  const all = [p("a1", at(1, 9)), p("a2", at(1, 15)), p("b", at(2)), p("trip", at(10)), p("c", at(12)), p("far", at(28)),
-    p("Screenshot_1", at(11)), p("chat", 0), p("mine", at(9), { albumId: "own" })];
-  const around = async (limit: number) =>
-    (await daysAround([at(10)], phone(all).library, new Set(["own"]), limit)).map((x) => x.id);
-
-  it("gives one other photo per day, to learn where the user normally is", async () => {
-    expect((await around(99)).sort()).toEqual(["a2", "b", "c", "far"]);
-  });
-  it("takes the nearest days when there are more than it may read", async () => {
-    expect(await around(2)).toEqual(["c", "b"]);
-  });
-  it("gives nothing when nothing was chosen", async () => {
-    expect(await daysAround([], phone(all).library, new Set(), 99)).toEqual([]);
+describe("allShots", () => {
+  it("lists every photo with its day, chat pictures by the day in their name, without copies the app made", async () => {
+    const all = [p("a", at(1, 9)), p("IMG-20260615-WA0002", 0, { modificationTime: at(25) }), p("copy", at(2), { albumId: "own" })];
+    const out = await allShots(phone(all).library, new Set(["own"]));
+    expect(out.map((x) => [x.id, x.day, x.roughTime])).toEqual([["a", "2026-06-01", undefined], ["IMG-20260615-WA0002", "2026-06-15", true]]);
   });
 });
 

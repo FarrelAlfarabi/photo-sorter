@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { awayDays, distanceKm, type Clue } from "./places";
+import { awayDays, distanceKm, zoneMinutes, type Clue } from "./places";
 
 const JAKARTA = { lat: -6.2088, lon: 106.8456 };
 const BANDUNG = { lat: -6.9175, lon: 107.6191 };
@@ -34,7 +34,9 @@ describe("awayDays", () => {
     expect(away(...days(0, 20, { offset: 420 }), ...days(20, 23, { offset: 480 }))).toEqual([day(20), day(21), day(22)]);
   });
   it("trusts the place over the time zone", () => {
-    expect(away(...days(0, 30, { ...JAKARTA, offset: 420 }), ...days(30, 31, { ...JAKARTA, offset: 480 }))).toEqual([]);
+    const home = { ...JAKARTA, offset: 420 };
+    const life = [...days(0, 20, home), ...days(20, 21, BANDUNG), ...days(21, 30, home)];
+    expect(away(...life, ...days(30, 31, { ...JAKARTA, offset: 480 }))).toEqual([day(20)]);
   });
   it("does not guess when too few days show what is usual", () => {
     expect(away(...days(0, 3, JAKARTA), ...days(3, 5, BANDUNG))).toEqual([]);
@@ -43,5 +45,16 @@ describe("awayDays", () => {
   });
   it("says nothing about days without any clue", () => {
     expect(awayDays(new Map([...days(0, 30, JAKARTA), ...days(30, 31, {})])).has(day(30))).toBe(false);
+  });
+});
+
+describe("zoneMinutes", () => {
+  it("reads the time zone a camera writes", () => {
+    expect(zoneMinutes("+07:00")).toBe(420);
+    expect(zoneMinutes("-03:30")).toBe(-210);
+    expect(zoneMinutes("Z")).toBe(0);
+  });
+  it("does not guess from anything else", () => {
+    for (const x of [null, undefined, "", "   :  ", "07:00", "+99:00"]) expect(zoneMinutes(x)).toBeUndefined();
   });
 });

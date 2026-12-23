@@ -73,3 +73,10 @@ export function awayDays(clues: ReadonlyMap<Day, Clue>): Map<Day, boolean> {
   }
   return out;
 }
+
+/** The time zone as cameras write it: "+07:00". */
+export function zoneMinutes(written: string | null | undefined): number | undefined {
+  if (written === "Z") return 0;
+  const m = /^([+-])([01]\d):([0-5]\d)$/.exec(written ?? "");
+  return m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : undefined;
+}

@@ -17,6 +17,8 @@ interface Gallery {
   copyToAlbum(id: string, album: string): Promise<{ id: string; albumId: string }>;
   /** Only works for photos this app made, so Android asks nothing. Returns how many went. */
   trashOwn(ids: string[]): Promise<number>;
+  /** Where the camera says these photos were taken. Photos that cannot be read are left out. */
+  placesOf(ids: string[]): Promise<{ id: string; lat: number | null; lon: number | null; zone: string | null }[]>;
   showPhoto(id: string): Promise<void>;
 }
 
