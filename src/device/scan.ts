@@ -5,6 +5,7 @@ import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import jpeg from "jpeg-js";
 import { analyseGray } from "../core/analysis";
 import { allShots, newestPhotos, photosFor, stillThere, type Library, type Saved } from "../app/choosePhotos";
+import { copyAlbums } from "../app/copyAlbums";
 import type { MadeAlbums } from "../app/madeAlbums";
 import { moveToTrash } from "../app/trash";
 import type { Choice, Day, Found } from "../core/choice";
@@ -13,7 +14,7 @@ import { awayDays, zoneMinutes } from "../core/places";
 import type { PhotoAnalysis, PhotoMeta } from "../core/types";
 import { base64ToBytes, rgbaToGray, toPhotoMeta, whenTaken } from "./convert";
 import { phoneModel } from "./phoneModel";
-import { loadOwnAlbums, rememberAlbum } from "./storage";
+import { loadOwnAlbums, rememberAlbum, saveMade } from "./storage";
 
 const W = 180;
 const H = 160;
@@ -172,26 +173,14 @@ export async function daysAway(shots: Shot[]): Promise<Map<Day, boolean>> {
 /** Which of these photos were not deleted since. */
 export const photosStillThere = (photos: Saved[]) => stillThere(photos, library);
 
-/** Creates one album per item, copying (never moving) photos. A photo that cannot be copied does not stop the rest. */
-export async function createAlbums(items: { name: string; photoIds: string[] }[], onProgress: (done: number, total: number) => void): Promise<MadeAlbums> {
-  const total = items.reduce((sum, i) => sum + i.photoIds.length, 0);
-  let done = 0;
-  const made = new Set<string>();
-  const copies: string[] = [];
-  for (const item of items) {
-    for (const id of item.photoIds) {
-      try {
-        const copy = await phoneModel!.copyToAlbum(id, item.name);
-        if (!made.has(item.name)) await rememberAlbum(copy.albumId);
-        made.add(item.name);
-        copies.push(copy.id);
-      } catch {
-        // The user hears how many photos are really there.
-      }
-      onProgress(++done, total);
-    }
-  }
-  return { names: [...made], copies };
+/** Creates one album per item, copying (never moving) photos. Each copy is written down at once, so it can always be undone. */
+export function createAlbums(items: { name: string; photoIds: string[] }[], onProgress: (done: number, total: number) => void): Promise<MadeAlbums> {
+  let last = "";
+  const onCopy = async (made: MadeAlbums, albumId: string) => {
+    if (albumId !== last) await rememberAlbum((last = albumId));
+    await saveMade(made);
+  };
+  return copyAlbums(items, (id, album) => phoneModel!.copyToAlbum(id, album), onCopy, onProgress);
 }
 
 /** Asks Android itself, so the app never says "done" about photos that did not arrive. */
