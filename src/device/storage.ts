@@ -29,6 +29,10 @@ const MOMENTS = "moments.v1";
 export const loadMoments = async () => parseMoments(await AsyncStorage.getItem(MOMENTS));
 export const saveMoments = (list: SavedMoment[]) => AsyncStorage.setItem(MOMENTS, JSON.stringify(list));
 
+const FIND_MOMENTS = "findMoments.v1";
+export const loadFindMoments = async () => (await AsyncStorage.getItem(FIND_MOMENTS)) === "yes";
+export const saveFindMoments = (on: boolean) => AsyncStorage.setItem(FIND_MOMENTS, on ? "yes" : "no");
+
 const MADE_ALBUMS = "madeAlbums.v1";
 export const loadMade = async () => parseMade(await AsyncStorage.getItem(MADE_ALBUMS));
 export const saveMade = (made: MadeAlbums | null) => (made ? AsyncStorage.setItem(MADE_ALBUMS, JSON.stringify(made)) : AsyncStorage.removeItem(MADE_ALBUMS));

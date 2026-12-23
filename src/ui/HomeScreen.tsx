@@ -16,6 +16,9 @@ interface Props {
   onMoment(moment: MomentCard): void;
   onShowHidden(): void;
   onAllow(): void;
+  /** The user said yes to reading the dates of all photos. */
+  findMoments: boolean;
+  onFindMoments(on: boolean): void;
   choice: Choice;
   onChoice(choice: Choice): void;
   onPick(): void;
@@ -89,7 +92,7 @@ export function HomeScreen(p: Props) {
           <Button label="Select more photos" kind="ghost" onPress={p.onSelectMore} disabled={busy} />
         </View>
       )}
-          <MomentsCard moments={p.moments} hidden={p.hiddenMoments} disabled={busy} onOpen={p.onMoment} onShowHidden={p.onShowHidden} />
+          <MomentsCard on={p.findMoments} onTurn={p.onFindMoments} moments={p.moments} hidden={p.hiddenMoments} disabled={busy} onOpen={p.onMoment} onShowHidden={p.onShowHidden} />
       <ChooseCard choice={p.choice} onChoice={p.onChoice} onPick={p.onPick} disabled={busy} />
       {p.found && isReady(p.choice) && <Text style={s.body}>{scanText(p.found, p.msPerPhoto)}</Text>}
       {busy ? (

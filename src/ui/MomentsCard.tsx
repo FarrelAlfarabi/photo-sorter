@@ -9,6 +9,9 @@ export type MomentCard = Moment & { name?: string };
 const AT_FIRST = 5;
 
 interface Props {
+  /** False until the user asks for moments. */
+  on: boolean;
+  onTurn(on: boolean): void;
   /** Null while the dates are being read. */
   moments: MomentCard[] | null;
   hidden: number;
@@ -17,13 +20,23 @@ interface Props {
   onShowHidden(): void;
 }
 
-export function MomentsCard({ moments, hidden, disabled, onOpen, onShowHidden }: Props) {
+export function MomentsCard({ on, onTurn, moments, hidden, disabled, onOpen, onShowHidden }: Props) {
   const [shown, setShown] = useState(AT_FIRST);
+  if (!on) {
+    return (
+      <View style={s.card}>
+        <Text style={s.h2}>Moments</Text>
+        <Text style={s.body}>Finds the days when you took far more photos than usual, like a trip, a wedding or a birthday.</Text>
+        <Text style={s.small}>For this the app reads the date, and sometimes the place and time zone, of all your photos. It opens no pictures except a few small previews. This is not a scan, and nothing starts until you tap.</Text>
+        <Button label="Find my moments" onPress={() => onTurn(true)} disabled={disabled} />
+      </View>
+    );
+  }
   return (
     <View style={s.card}>
       <Text style={s.h2}>Moments</Text>
       <Text style={s.small}>Days when you took far more photos than usual. A trip, a wedding, a birthday: tap one, name it and sort it.</Text>
-      {!moments && <Text style={s.body}>Looking at the dates of your photos...</Text>}
+      {!moments && <Text style={s.body}>Checking dates for new moments. This is not a scan.</Text>}
       {moments?.length === 0 && <Text style={s.body}>No days stand out. Choose the dates yourself below.</Text>}
       {moments?.slice(0, shown).map((m) => (
         <Pressable
@@ -43,7 +56,8 @@ export function MomentsCard({ moments, hidden, disabled, onOpen, onShowHidden }:
       ))}
       {(moments?.length ?? 0) > shown && <Button label="Show more" kind="ghost" onPress={() => setShown(shown + 10)} />}
       {hidden > 0 && <Button label={`Suggest hidden ones again (${hidden})`} kind="ghost" onPress={onShowHidden} disabled={disabled} />}
-      <Text style={s.small}>For this the app reads the date, and sometimes the place and time zone, of all your photos. It opens no pictures except the previews you see, and saves only the names and dates you choose.</Text>
+      <Text style={s.small}>Each time you open the app it checks the dates of your photos for new moments. It saves only the names and dates you choose.</Text>
+      <Button label="Stop checking dates" kind="ghost" onPress={() => onTurn(false)} disabled={disabled} />
     </View>
   );
 }

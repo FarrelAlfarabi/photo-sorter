@@ -3,7 +3,7 @@
 Edge: tap a busy period, name it, and sort it into albums by your own words. Free, and everything runs on the phone.
 
 ## Flow
-1. **Moments.** On opening, the app reads the dates of all photos and shows busy periods as cards (`src/core/moments.ts`). It never says what a period was. The user taps one, corrects the dates and names it. The name goes on the albums.
+1. **Moments.** Nothing is read until the user taps "Find my moments" (`src/app/mayRead.ts`). After that the app reads the dates of all photos on opening, until the user turns it off, and shows busy periods as cards (`src/core/moments.ts`). It never says what a period was. The user taps one, corrects the dates and names it. The name goes on the albums.
    - A busy day has at least 20 camera photos and 3 times the usual number. "Usual" is the middle day of the four months around it, quiet days included. Calmer days next to it belong to it, and one quiet day does not end it.
    - Screenshots and photos without a capture time (most WhatsApp photos) do not start a moment, but they are in it by date. That date is often when they arrived.
    - Place and time zone are only an extra clue, from one photo a day for the newest 365 days with photos (`src/core/places.ts`). They add calm periods away from home and a short note on the card. Without them nothing is lost.
@@ -28,6 +28,8 @@ Edge: tap a busy period, name it, and sort it into albums by your own words. Fre
 9. **What is saved.** The last scan, choices and the albums made last, on the phone only. Google backup is off. A saved photo must match by number, name and date, because Android can give a number to another photo.
 
 ## Long jobs
+A scan never starts by itself, only from a button that says so.
+
 Scanning, sorting, making albums and the speed test run inside `runJob` (`src/app/job.ts`). It shows an Android notification with progress, and that also lets the work go on while the user is in another app (`WorkService.kt`). A pop up tells when it is done, unless the user is looking at the app. On Android 16 the progress can also show as a small chip at the top of the screen.
 
 The last scan is saved on the phone (`src/app/savedScan.ts`), so it is still there when Android closed the app. Deleted photos drop out.

@@ -51,8 +51,8 @@ export function MomentScreen(p: Props) {
         </>
       ) : (
         <>
-          <Button label="Clean up and sort" onPress={() => p.onStart(days, name.trim())} disabled={!inside.length} />
-          <Text style={s.small}>The app first looks for blurry photos, screenshots and duplicates. Nothing is removed until you confirm.</Text>
+          <Button label="Scan and sort" onPress={() => p.onStart(days, name.trim())} disabled={!inside.length} />
+          <Text style={s.small}>This opens each photo on these days to look for blurry photos, screenshots and duplicates. Then you choose the groups. Nothing is removed until you confirm.</Text>
           <Button label="Do not suggest this" kind="ghost" onPress={p.onHide} />
         </>
       )}

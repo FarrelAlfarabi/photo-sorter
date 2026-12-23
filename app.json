@@ -2,7 +2,7 @@
   "expo": {
     "name": "Photo Sorter",
     "slug": "photo-sorter",
-    "version": "1.4.0",
+    "version": "1.4.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -23,7 +23,7 @@
         "ACCESS_MEDIA_LOCATION",
         "READ_EXTERNAL_STORAGE"
       ],
-      "versionCode": 5,
+      "versionCode": 6,
       "allowBackup": false,
       "blockedPermissions": [
         "android.permission.INTERNET",

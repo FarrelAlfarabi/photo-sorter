@@ -2,6 +2,7 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AppState, BackHandler, View } from "react-native";
 import { runJob } from "./src/app/job";
+import { mayRead } from "./src/app/mayRead";
 import { withoutPhotos } from "./src/app/savedScan";
 import type { MadeAlbums } from "./src/app/madeAlbums";
 import { buildCleanupPlan, type CleanupPlan } from "./src/core/cleanup";
@@ -12,7 +13,7 @@ import { momentCards, saveMoment, type SavedMoment, type Shot } from "./src/core
 import type { PhotoMeta } from "./src/core/types";
 import { askNotifications, jobPhone } from "./src/device/jobPhone";
 import { phoneModel } from "./src/device/phoneModel";
-import { corrections, lastScan, loadKept, loadMade, loadMoments, loadScanSpeed, saveKept, saveMade, saveMoments, saveScanSpeed } from "./src/device/storage";
+import { corrections, lastScan, loadFindMoments, loadKept, loadMade, loadMoments, loadScanSpeed, saveFindMoments, saveKept, saveMade, saveMoments, saveScanSpeed } from "./src/device/storage";
 import { askAccess, canRemove, countChosen, daysAway, libraryShots, photoAccess, photosInTrash, photosStillThere, removeCopies, removePhotos, scanLibrary, selectMorePhotos, type Access, type ScanResult } from "./src/device/scan";
 import { createPhoneSorter } from "./src/phoneAi/runSort";
 import { HomeScreen } from "./src/ui/HomeScreen";
@@ -50,6 +51,9 @@ export default function App() {
   const [access, setAccess] = useState<Access>("none");
   const [found, setFound] = useState<Found | null>(null);
   const [msPerPhoto, setMsPerPhoto] = useState(0);
+  /** The user asked for moments. Without this the app does not read the dates of all photos. */
+  const [findMoments, setFindMoments] = useState(false);
+  const [chose, setChose] = useState(false);
   /** The dates of all photos on the phone. Null until they are read. */
   const [shots, setShots] = useState<Shot[] | null>(null);
   const [away, setAway] = useState<ReadonlyMap<Day, boolean>>(new Map());
@@ -90,11 +94,14 @@ export default function App() {
     loadMade().then(setMade);
     loadScanSpeed().then(setMsPerPhoto);
     loadMoments().then(setSaidAbout);
+    loadFindMoments().then(setFindMoments);
   }, []);
+
+  const may = mayRead({ access: access !== "none", findMoments, chose, hasScan: scan !== null });
 
   // The photo list may have changed while the user was in another app.
   useEffect(() => {
-    if (access === "none") return;
+    if (!may.allDates) return;
     let old = false;
     let first = true;
     const read = async () => {
@@ -113,18 +120,18 @@ export default function App() {
       old = true;
       sub.remove();
     };
-  }, [access]);
+  }, [may.allDates]);
   const moments = useMemo(() => shots && momentCards(shots, away, saidAbout), [shots, away, saidAbout]);
 
-  // Count again when the choice changes. Before the first permission there is nothing to count yet.
+  // Count again when the choice changes.
   useEffect(() => {
     let old = false;
     setFound(null);
-    if (!scan && access !== "none" && isReady(choice)) countChosen(choice).then((f) => !old && setFound(f), () => {});
+    if (may.count && isReady(choice)) countChosen(choice).then((f) => !old && setFound(f), () => {});
     return () => {
       old = true;
     };
-  }, [choice, scan, access]);
+  }, [choice, may.count]);
 
   const sets = useMemo(() => scan && photoSets(scan.photos, tz, scan.name), [scan?.photos, scan?.name, tz]);
   const plan = useMemo(() => scan && withoutKept(scan.plan, scan.kept), [scan]);
@@ -132,6 +139,12 @@ export default function App() {
   function sayAbout(next: SavedMoment[]) {
     setSaidAbout(next);
     saveMoments(next);
+  }
+
+  function askMoments(on: boolean) {
+    setFindMoments(on);
+    saveFindMoments(on);
+    if (!on) setShots(null);
   }
 
   function startMoment({ from, to }: Days, name: string) {
@@ -154,6 +167,7 @@ export default function App() {
   /** An old scan may hold photos that are not in the new choice, so it goes. */
   function choose(next: Choice) {
     touched.current = true;
+    setChose(true);
     setChoice(next);
     setScan(null);
     lastScan.clear();
@@ -345,6 +359,8 @@ export default function App() {
         onMoment={(moment) => setRoute({ name: "moment", moment })}
         onShowHidden={() => sayAbout(saidAbout.filter((m) => !m.hidden))}
         onAllow={allowed}
+        findMoments={findMoments}
+        onFindMoments={askMoments}
         choice={choice}
         onChoice={changeKind}
         onPick={async () => {
