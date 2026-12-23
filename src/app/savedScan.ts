@@ -18,14 +18,14 @@ export interface Storage extends KeyValueStorage {
   removeItem(key: string): Promise<void>;
 }
 
-const KEY = "lastScan.v1";
 /** Android cannot read back one text of over 2 MB. */
 const PART = 400_000;
 /** Goes up when the duplicate check changes. Version 1.4.1 and older saved no number. */
 const DUPLICATE_CHECK = 2;
 
 /** Kept on this phone, so a scan is not lost when Android closes the app. */
-export function createSavedScan(storage: Storage) {
+export function createSavedScan(storage: Storage, name = "lastScan") {
+  const KEY = `${name}.v1`;
   const partKey = (i: number) => `${KEY}.${i}`;
 
   async function clear(): Promise<void> {

@@ -72,6 +72,8 @@ export async function stillThere(photos: Saved[], library: Library): Promise<Set
 
 async function find<T extends LibraryPhoto>(choice: Choice, library: Library<T>, own: ReadonlySet<string>): Promise<T[]> {
   switch (choice.kind) {
+    case "all":
+      return collect(library, { sortBy: "creationTime" }, own);
     case "dates": {
       const between = dayRange(choice.from, choice.to);
       const guessed = (await undated(library, own)).filter((a) => {

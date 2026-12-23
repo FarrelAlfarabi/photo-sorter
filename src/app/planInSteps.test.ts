@@ -30,7 +30,7 @@ describe("planInSteps", () => {
     let clock = 0;
     let stop = false;
     const loners = photos.map((p, i) => ({ ...p, takenAt: i * 1e6 }));
-    const mixed = Object.fromEntries(loners.map((p, i) => [p.id, { ...analysis[p.id], hash: (i < 2 ? "0" : i.toString(16).padStart(2, "f")).padEnd(16, i < 2 ? "0" : String(i % 10)), sharpness: 500 - i }]));
+    const mixed = Object.fromEntries(loners.map((p, i) => [p.id, { ...analysis[p.id], hash: (i < 2 ? "0" : i.toString(16).padStart(2, "f")).padEnd(16, i < 2 ? "0" : "a"), sharpness: 500 - i }]));
     const plan = await planInSteps(loners, mixed, { now: () => (clock += 1000), pause: async () => void (stop = true), onProgress: () => {}, stopped: () => stop });
     expect(plan.cuts).toEqual([{ id: "p1", reason: "duplicate", keptId: "p0" }]);
   });

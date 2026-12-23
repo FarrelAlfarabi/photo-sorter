@@ -40,7 +40,7 @@ export function ChooseCard({ choice, onChoice, onPick, disabled }: Props) {
           );
         })}
       </View>
-      {choice.kind !== "dates" && <Text style={s.body}>{chosenText(choice)}</Text>}
+      {"ids" in choice && <Text style={s.body}>{chosenText(choice)}</Text>}
       {choice.kind === "dates" && <Dates days={choice} onDays={(days) => onChoice({ kind: "dates", ...days })} presets={PRESETS} />}
       {choice.kind === "albums" && <Albums ids={choice.ids} onIds={(ids) => onChoice({ kind: "albums", ids })} />}
       {choice.kind === "picked" && <Button label={choice.ids.length ? "Change picked photos" : "Pick photos"} kind="ghost" onPress={onPick} />}

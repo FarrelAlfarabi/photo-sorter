@@ -7,8 +7,8 @@ export interface Days {
   to: Day;
 }
 
-/** Which photos the user lets the app scan. */
-export type Choice = ({ kind: "dates" } & Days) | { kind: "albums"; ids: string[] } | { kind: "picked"; ids: string[] };
+/** Which photos the user lets the app scan. "all" is only for finding junk. */
+export type Choice = { kind: "all" } | ({ kind: "dates" } & Days) | { kind: "albums"; ids: string[] } | { kind: "picked"; ids: string[] };
 
 export function toDay(ms: number): Day {
   const d = new Date(ms);
@@ -48,11 +48,11 @@ export function calendar(year: number, month: number): (Day | null)[] {
   ];
 }
 
-export const isReady = (c: Choice): boolean => c.kind === "dates" || c.ids.length > 0;
+export const isReady = (c: Choice): boolean => c.kind === "all" || c.kind === "dates" || c.ids.length > 0;
 
 const many = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-export function chosenText(c: Exclude<Choice, { kind: "dates" }>): string {
+export function chosenText(c: Extract<Choice, { ids: string[] }>): string {
   if (c.kind === "albums") return c.ids.length ? `${many(c.ids.length, "album")}.` : "Tap the albums to scan.";
   return c.ids.length ? `${many(c.ids.length, "photo")} you picked.` : "No photos picked yet.";
 }
