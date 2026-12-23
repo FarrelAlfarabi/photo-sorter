@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Cut } from "./cleanup";
 import type { PhotoMeta } from "./types";
-import { reviewSet, stayAt, whereIs, wholeSet } from "./viewer";
+import { movesFor, reviewSet, stayAt, whereIs, wholeSet } from "./viewer";
 
 const meta = (id: string, takenAt: number): PhotoMeta => ({ id, takenAt, width: 1, height: 1, filename: id });
 const groups = [{ name: "food", photoIds: ["b"] }, { name: "Not sure", photoIds: ["a"] }];
@@ -24,6 +24,13 @@ describe("the view of all photos", () => {
     const plan = { mode: "suggest-only" as const, cuts: [...cuts, { id: "f", reason: "duplicate" as const, keptId: "a" }, { id: "g", reason: "blurry" as const }], bursts: [] };
     expect(reviewSet(plan, "d")).toEqual(["a", "d", "f"]);
     expect(reviewSet(plan, "c")).toEqual(["c", "g"]);
+  });
+  it("offers every group except the one all picked photos are in, and nothing for left out photos", () => {
+    const names = ["food", "beach"];
+    expect(movesFor(["b"], groups, names)).toEqual(["beach", "Not sure"]);
+    expect(movesFor(["a", "b"], groups, names)).toEqual(["food", "beach", "Not sure"]);
+    expect(movesFor(["c"], groups, names)).toEqual([]);
+    expect(movesFor([], groups, names)).toEqual([]);
   });
   it("shows the next photo after one was moved away, or the last one, or nothing", () => {
     expect(stayAt(1, 3)).toBe(1);

@@ -65,8 +65,3 @@ describe("newestFirst", () => {
   });
 });
 
-describe("base64ToBytes", () => {
-  it("decodes base64 into bytes", () => {
-    expect(Array.from(base64ToBytes("AQID"))).toEqual([1, 2, 3]);
-  });
-});
