@@ -12,7 +12,9 @@
     "react-native": "0.88.1"
   },
   "devDependencies": {
+    "@types/pngjs": "^6.0.5",
     "@types/react": "~19.3.0",
+    "pngjs": "^3.4.0",
     "typescript": "~6.0.3",
     "vitest": "^5.0.5"
   },
