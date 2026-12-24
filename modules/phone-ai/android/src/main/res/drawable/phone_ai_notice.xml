@@ -1,3 +1,7 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-  <path android:fillColor="#FFFFFF" android:pathData="M3,5h11v9H3zM16,8h5v11H8v-3h8z" />
+  <!-- The logo in one colour, simpler because it is tiny: a crooked photo on a neat stack. The full logo is in assets/make-logo.mjs. -->
+  <group android:rotation="-13" android:pivotX="12" android:pivotY="8.5">
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M5,2.5h14a2,2 0,0 1,2 2v8a2,2 0,0 1,-2 2h-14a2,2 0,0 1,-2 -2v-8a2,2 0,0 1,2 -2zM6,12.5h12l-3.2,-4l-1.9,2l-3,-4.2z" />
+  </group>
+  <path android:fillColor="#FFFFFF" android:pathData="M4,17.2h16v1.8h-16zM5.5,20.4h13v1.8h-13z" />
 </vector>

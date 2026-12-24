@@ -39,6 +39,7 @@ Edge: tap a busy period, name it, and sort it into albums by your own words. Fre
 - One step per screen, with one main button at the bottom. Sorting has two steps: pick the groups, then check the albums. Copy or move is asked only when the user taps Create.
 - Android's back button goes one step back: full screen, photo, grid, result, groups, first tab.
 - Photos bring the colour. Green is for what can be tapped, red only for the trash. Shared parts are in `Screen.tsx`, `Button.tsx`, `Icon.tsx` and `theme.ts`: use those before making a new look.
+- **Logo.** A crooked photo lands on a neat stack: messy becomes sorted. It is the app icon, the picture while the app opens, the welcome screen and, in a simpler form, the notification. It is not on other screens, because photos bring the colour there. All pictures of it are made by `assets/make-logo.mjs`: change it there, not in the PNG files.
 
 ## Long jobs
 A scan never starts by itself, only from a button that says so.

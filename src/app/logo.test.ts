@@ -47,3 +47,8 @@ it("has a square logo without see-through parts, as Google Play asks", () => {
   expect(all.every((p) => p.alpha === 255)).toBe(true);
   expect(all[0].hex).toBe(brand);
 });
+
+it("opens with the logo on green, not with the sample picture of the app builder", () => {
+  const splash = app.plugins.find((p: unknown) => Array.isArray(p) && p[0] === "expo-splash-screen")?.[1];
+  expect(splash).toMatchObject({ image: app.android.adaptiveIcon.foregroundImage, backgroundColor: brand });
+});

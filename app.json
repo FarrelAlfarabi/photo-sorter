@@ -2,7 +2,7 @@
   "expo": {
     "name": "Photo Sorter",
     "slug": "photo-sorter",
-    "version": "1.8.0",
+    "version": "1.8.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -11,7 +11,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#0a6a5c",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -23,7 +23,7 @@
         "ACCESS_MEDIA_LOCATION",
         "READ_EXTERNAL_STORAGE"
       ],
-      "versionCode": 10,
+      "versionCode": 11,
       "allowBackup": false,
       "blockedPermissions": [
         "android.permission.INTERNET",
@@ -35,6 +35,14 @@
     },
     "plugins": [
       "./plugins/keepModelsUnpacked",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/android-icon-foreground.png",
+          "imageWidth": 288,
+          "backgroundColor": "#0a6a5c"
+        }
+      ],
       [
         "expo-media-library",
         {
