@@ -110,7 +110,7 @@ export function HomeScreen(p: Props) {
 export function WelcomeScreen({ onAllow }: { onAllow(): void }) {
   return (
     <View style={styles.welcome}>
-      <Icon name="photos" size={64} color={colors.brand} />
+      <Image source={require("../../assets/icon.png")} resizeMethod="resize" accessible={false} style={styles.logo} />
       <Text style={s.title}>Photo Sorter</Text>
       <Text style={s.body}>Sorts your photos into albums, and finds the junk. Everything stays on this phone: the app cannot use the internet.</Text>
       <Button label="Let the app see my photos" onPress={onAllow} />
@@ -123,5 +123,6 @@ const styles = StyleSheet.create({
   last: { backgroundColor: colors.soft, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8, gap: 8 },
   grid: { flexDirection: "row", flexWrap: "wrap", columnGap: GAP, rowGap: 20 },
   find: { backgroundColor: colors.soft, borderRadius: 16, padding: 20, gap: 12 },
+  logo: { width: 80, height: 80, borderRadius: 20 },
   welcome: { flex: 1, justifyContent: "center", padding: 24, gap: 20 },
 });
